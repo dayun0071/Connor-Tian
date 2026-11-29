@@ -14,3 +14,14 @@ class AssetNotFoundError(PortfolioTrackerError):
 
 class InvalidPriceError(PortfolioTrackerError):
     pass
+
+class InvalidPortfolioError(PortfolioTrackerError):
+    pass
+
+
+class DuplicatePortfolioError(PortfolioTrackerError):
+    pass
+
+
+class PortfolioNotFoundError(PortfolioTrackerError):
+    pass

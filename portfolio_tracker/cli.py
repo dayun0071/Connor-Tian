@@ -1,3 +1,9 @@
+from .services.portfolio_service import (
+    create_portfolio,
+    list_portfolios,
+    select_portfolio,
+    get_selected_name,
+)
 from decimal import Decimal, InvalidOperation
 from .services.price_service import set_current_price, get_current_price
 
@@ -13,6 +19,9 @@ def show_menu():
     print("1. Check assets")
     print("2. Add asset")
     print("3. Set current price")
+    print("4. Create portfolio")
+    print("5. View portfolios")
+    print("6. Select portfolio")
     print("0. Quit")
 
 def handle_add_asset():
@@ -57,6 +66,45 @@ def handle_set_price():
     else:
         print("Current price updated.")
 
+def handle_create_portfolio():
+    name = input("Portfolio name: ")
+    strategy = input("Investment strategy: ")
+
+    try:
+        portfolio = create_portfolio(name, strategy)
+    except PortfolioTrackerError as error:
+        logger.warning("Create portfolio rejected: %s", error)
+        print(error)
+    else:
+        print(f"Portfolio '{portfolio.name}' created.")
+        print("Use option 6 to select it before trading.")
+
+
+def handle_view_portfolios():
+    portfolio_list = list_portfolios()
+
+    if not portfolio_list:
+        print("No portfolios yet.")
+        return
+
+    selected_name = get_selected_name()
+
+    for portfolio in portfolio_list:
+        marker = " [selected]" if portfolio.name == selected_name else ""
+        print(f"{portfolio.name}{marker} | Strategy: {portfolio.strategy}")
+
+
+def handle_select_portfolio():
+    name = input("Portfolio name to select: ")
+
+    try:
+        portfolio = select_portfolio(name)
+    except PortfolioTrackerError as error:
+        logger.warning("Select portfolio rejected: %s", error)
+        print(error)
+    else:
+        print(f"Selected portfolio: {portfolio.name}")
+
 def run_cli():
     show_welcome()
     while True:
@@ -72,6 +120,12 @@ def run_cli():
             handle_add_asset()
         elif choice == "3":
             handle_set_price()
+        elif choice == "4":
+            handle_create_portfolio()
+        elif choice == "5":
+            handle_view_portfolios()
+        elif choice == "6":
+            handle_select_portfolio()
         else:
             logger.warning("Invalid menu choice: %r", choice)
-            print("Invalid option. Please choose 0, 1, 2 or 3")
+            print("Invalid option. Please choose a number from 0 to 6.")
