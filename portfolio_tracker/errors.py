@@ -10,3 +10,7 @@ class DuplicateAssetError(PortfolioTrackerError):
 
 class AssetNotFoundError(PortfolioTrackerError):
     pass
+
+
+class InvalidPriceError(PortfolioTrackerError):
+    pass
