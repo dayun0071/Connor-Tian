@@ -1,3 +1,4 @@
+from .services.cash_service import deposit, get_balance
 from .services.portfolio_service import (
     create_portfolio,
     list_portfolios,
@@ -22,6 +23,8 @@ def show_menu():
     print("4. Create portfolio")
     print("5. View portfolios")
     print("6. Select portfolio")
+    print("7. Deposit funds")
+    print("8. View cash balance")
     print("0. Quit")
 
 def handle_add_asset():
@@ -105,6 +108,28 @@ def handle_select_portfolio():
     else:
         print(f"Selected portfolio: {portfolio.name}")
 
+def handle_deposit():
+    amount_text = input("Deposit amount: ")
+
+    try:
+        amount = Decimal(amount_text.strip())
+    except InvalidOperation:
+        logger.warning("Deposit rejected: invalid number %r", amount_text)
+        print("Please enter a valid number, such as 100 or 25.50.")
+        return
+
+    try:
+        balance = deposit(amount)
+    except PortfolioTrackerError as error:
+        logger.warning("Deposit rejected: %s", error)
+        print(error)
+    else:
+        print(f"Deposit accepted. Shared cash balance: {balance}")
+
+
+def handle_view_cash():
+    print(f"Shared cash balance: {get_balance()}")
+
 def run_cli():
     show_welcome()
     while True:
@@ -126,6 +151,10 @@ def run_cli():
             handle_view_portfolios()
         elif choice == "6":
             handle_select_portfolio()
+        elif choice == "7":
+            handle_deposit()
+        elif choice == "8":
+            handle_view_cash()
         else:
             logger.warning("Invalid menu choice: %r", choice)
-            print("Invalid option. Please choose a number from 0 to 6.")
+            print("Invalid option. Please choose a number from 0 to 8.")

@@ -25,3 +25,6 @@ class DuplicatePortfolioError(PortfolioTrackerError):
 
 class PortfolioNotFoundError(PortfolioTrackerError):
     pass
+
+class InvalidDepositError(PortfolioTrackerError):
+    pass
