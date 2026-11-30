@@ -13,7 +13,11 @@ from .services.price_service import set_current_price, get_current_price
 
 import logging
 from .services.asset_service import add_asset, list_assets
-from .errors import DuplicateAssetError, PortfolioTrackerError
+from .errors import (
+    DuplicateAssetError,
+    InvalidAssetError,
+    PortfolioTrackerError,
+)
 logger = logging.getLogger(__name__)
 def show_welcome():
     print("welcome portfolio tracker")
@@ -39,7 +43,7 @@ def handle_add_asset():
     name = input("Enter asset name: ")
     try:
         asset = add_asset(ticker, name)
-    except DuplicateAssetError as error:
+    except (DuplicateAssetError, InvalidAssetError) as error:
         logger.warning("Asset addition rejected: %s", error)
         print(error)
     else:

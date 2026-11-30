@@ -1,6 +1,9 @@
-class PortfolioTrackerError(Exception):
+class ApplicationError(Exception):
     pass
 
+
+class PortfolioTrackerError(ApplicationError):
+    pass
 
 
 class DuplicateAssetError(PortfolioTrackerError):
@@ -53,5 +56,8 @@ class ValuationError(PortfolioTrackerError):
 class PortfolioNotEmptyError(PortfolioTrackerError):
     pass
 
-class DatabaseError(PortfolioTrackerError):
+class DatabaseError(ApplicationError):
+    pass
+
+class InvalidAssetError(PortfolioTrackerError):
     pass
