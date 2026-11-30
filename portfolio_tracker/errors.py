@@ -52,3 +52,6 @@ class ValuationError(PortfolioTrackerError):
 
 class PortfolioNotEmptyError(PortfolioTrackerError):
     pass
+
+class DatabaseError(PortfolioTrackerError):
+    pass
