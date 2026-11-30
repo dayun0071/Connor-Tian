@@ -111,3 +111,48 @@ class Trade(Base):
 
     portfolio: Mapped["Portfolio"] = relationship("Portfolio")
     asset: Mapped["Asset"] = relationship("Asset")
+
+class CashEntry(Base):
+    __tablename__ = "cash_entries"
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('DEPOSIT', 'BUY', 'SELL')",
+            name="ck_cash_entries_kind",
+        ),
+        CheckConstraint(
+            "(kind = 'DEPOSIT' AND amount_units > 0) OR "
+            "(kind = 'BUY' AND amount_units < 0) OR "
+            "(kind = 'SELL' AND amount_units >= 0)",
+            name="ck_cash_entries_amount",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+
+    kind: Mapped[str] = mapped_column(
+        String(7),
+        nullable=False,
+    )
+
+    amount_units: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+    )
+
+    trade_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trades.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+    )
+
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=_utc_now,
+        nullable=False,
+    )
+
+    trade: Mapped[Trade | None] = relationship("Trade")
