@@ -1,3 +1,4 @@
+from portfolio_tracker.errors import DatabaseError
 from sqlalchemy import select
 
 from portfolio_tracker.storage.models import (
@@ -48,3 +49,16 @@ class PortfolioStore:
         self._session.flush()
 
         return _portfolio_data(record)
+
+    def delete(self, portfolio_id):
+        record = self._session.get(
+            PortfolioRecord,
+            portfolio_id,
+        )
+
+        if record is None:
+            raise DatabaseError(
+                "The portfolio record is unavailable."
+            )
+
+        self._session.delete(record)

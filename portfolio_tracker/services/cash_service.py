@@ -1,84 +1,68 @@
 import logging
-from decimal import Decimal, DecimalException, Inexact, localcontext
 
 from ..errors import (
+    InvalidAmountError,
     InvalidDepositError,
-    InsufficientFundsError,
-    InvalidTradeError,
+    PortfolioHistoryError,
 )
+from ..storage.transactions import transaction
+from .money import from_units, to_units
+
 
 logger = logging.getLogger(__name__)
 
-_balance = Decimal("0")
+
+def balance_units(work):
+    entries = work.cash.list_all()
+
+    if any(
+        type(entry["amount_units"]) is not int
+        for entry in entries
+    ):
+        raise PortfolioHistoryError(
+            "Saved cash amounts must use integer units."
+        )
+
+    total = sum(
+        entry["amount_units"]
+        for entry in entries
+    )
+
+    if total < 0:
+        raise PortfolioHistoryError(
+            "Saved cash balance is negative."
+        )
+
+    return total
 
 
 def get_balance():
-    return _balance
+    with transaction() as work:
+        balance = from_units(balance_units(work))
+
+    return balance
 
 
 def deposit(amount):
-    global _balance
-
-    if not isinstance(amount, Decimal) or not amount.is_finite():
-        raise InvalidDepositError("Deposit must be a finite number.")
-
-    if amount <= 0:
-        raise InvalidDepositError("Deposit must be greater than zero.")
-
     try:
-        with localcontext() as context:
-            context.traps[Inexact] = True
-            new_balance = _balance + amount
-    except DecimalException as error:
+        units = to_units(amount)
+    except InvalidAmountError as error:
+        raise InvalidDepositError(str(error)) from error
+
+    if units <= 0:
         raise InvalidDepositError(
-            "Deposit exceeds the supported range or precision."
-        ) from error
+            "Deposit must be greater than zero."
+        )
 
-    _balance = new_balance
-    logger.info("Deposited %s; shared cash balance is %s", amount, _balance)
-    return _balance
+    with transaction() as work:
+        previous = balance_units(work)
+        work.cash.add_deposit(units)
+        balance = from_units(previous + units)
 
-def spend_on_purchase(amount):
-    global _balance
+    logger.info(
+        "Deposited %s; shared cash balance is %s",
+        amount,
+        balance,
+    )
 
-    if not isinstance(amount, Decimal) or not amount.is_finite():
-        raise InvalidTradeError("Purchase cost must be a finite number.")
-
-    if amount <= 0:
-        raise InvalidTradeError("Purchase cost must be greater than zero.")
-
-    if amount > _balance:
-        raise InsufficientFundsError("Not enough cash for this purchase.")
-
-    try:
-        with localcontext() as context:
-            context.traps[Inexact] = True
-            new_balance = _balance - amount
-    except DecimalException as error:
-        raise InvalidTradeError(
-            "Purchase exceeds the supported cash range or precision."
-        ) from error
-
-    _balance = new_balance
-    return _balance
-
-def receive_sale_proceeds(amount):
-    global _balance
-
-    if not isinstance(amount, Decimal) or not amount.is_finite():
-        raise InvalidTradeError("Sale proceeds must be a finite number.")
-
-    if amount < 0:
-        raise InvalidTradeError("Sale proceeds cannot be negative.")
-
-    try:
-        with localcontext() as context:
-            context.traps[Inexact] = True
-            new_balance = _balance + amount
-    except DecimalException as error:
-        raise InvalidTradeError(
-            "Sale exceeds the supported cash range or precision."
-        ) from error
-
-    _balance = new_balance
-    return _balance
+    return balance

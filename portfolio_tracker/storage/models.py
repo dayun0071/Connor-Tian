@@ -25,7 +25,10 @@ class Asset(Base):
     )
 
     ticker: Mapped[str] = mapped_column(
-        String(32),
+        String(32, collation="BINARY").with_variant(
+            String(32, collation="utf8mb4_0900_bin"),
+            "mysql",
+        ),
         unique=True,
         nullable=False,
     )
@@ -44,7 +47,10 @@ class Portfolio(Base):
     )
 
     name: Mapped[str] = mapped_column(
-        String(120),
+        String(120, collation="BINARY").with_variant(
+            String(120, collation="utf8mb4_0900_bin"),
+            "mysql",
+        ),
         unique=True,
         nullable=False,
     )
