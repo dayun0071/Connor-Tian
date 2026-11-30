@@ -77,3 +77,6 @@ def create_tables(engine):
             "Could not initialize the database. "
             "Check the MySQL service and .env settings."
         ) from exc
+
+def close_engine(engine):
+    engine.dispose()
