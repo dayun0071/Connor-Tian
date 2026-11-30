@@ -64,3 +64,6 @@ class InvalidAssetError(PortfolioTrackerError):
 
 class InvalidAmountError(PortfolioTrackerError):
     pass
+
+class PortfolioHistoryError(ApplicationError):
+    pass
