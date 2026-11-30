@@ -46,3 +46,6 @@ class InvalidTradeError(PortfolioTrackerError):
 
 class InsufficientSharesError(PortfolioTrackerError):
     pass
+
+class ValuationError(PortfolioTrackerError):
+    pass

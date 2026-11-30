@@ -69,6 +69,6 @@ def get_selected_name():
 
 def get_selected_portfolio():
     if _selected_portfolio is None:
-        raise NoPortfolioSelectedError("Select a portfolio before trading.")
+        raise NoPortfolioSelectedError("Select a portfolio first.")
 
     return _selected_portfolio

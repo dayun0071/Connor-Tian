@@ -1,3 +1,4 @@
+from .services.valuation_service import get_selected_portfolio_view
 from .services.trading_service import buy_asset, sell_asset
 from .services.cash_service import deposit, get_balance
 from .services.portfolio_service import (
@@ -28,6 +29,7 @@ def show_menu():
     print("8. View cash balance")
     print("9. Buy shares")
     print("10. Sell shares")
+    print("11. View selected portfolio")
     print("0. Quit")
 
 def handle_add_asset():
@@ -186,6 +188,48 @@ def handle_sell():
         print(f"Portfolio total realized gain/loss: {total_gain}")
         print(f"Shared cash balance: {get_balance()}")
 
+def _display_value(value):
+    return "N/A" if value is None else str(value)
+
+
+def handle_view_selected_portfolio():
+    try:
+        view = get_selected_portfolio_view()
+    except PortfolioTrackerError as error:
+        logger.warning("View portfolio rejected: %s", error)
+        print(error)
+        return
+
+    print(f"\nPortfolio: {view['name']}")
+    print(f"Strategy: {view['strategy']}")
+
+    if not view["positions"]:
+        print("No shares held.")
+
+    for row in view["positions"]:
+        print(f"\nAsset: {row['ticker']}")
+        print(f"Quantity: {row['quantity']}")
+        print(f"Average cost: {row['average_cost']}")
+        print(f"Current price: {_display_value(row['current_price'])}")
+        print(f"Market value: {_display_value(row['market_value'])}")
+        print(f"Unrealized gain/loss: {_display_value(row['unrealized_gain'])}")
+
+    if view["missing_prices"]:
+        print(
+            "\nValuation INCOMPLETE: missing prices for "
+            + ", ".join(view["missing_prices"])
+        )
+        print(f"Known-price market value subtotal: {view['market_value']}")
+        print(
+            "Known-price unrealized gain/loss subtotal: "
+            f"{view['unrealized_gain']}"
+        )
+    else:
+        print(f"\nTotal market value: {view['market_value']}")
+        print(f"Total unrealized gain/loss: {view['unrealized_gain']}")
+
+    print(f"Total realized gain/loss: {view['realized_gain']}")
+
 def run_cli():
     show_welcome()
     while True:
@@ -215,6 +259,8 @@ def run_cli():
             handle_buy()
         elif choice == "10":
             handle_sell()
+        elif choice == "11":
+            handle_view_selected_portfolio()
         else:
             logger.warning("Invalid menu choice: %r", choice)
-            print("Invalid option. Please choose a number from 0 to 10.")
+            print("Invalid option. Please choose a number from 0 to 11.")
