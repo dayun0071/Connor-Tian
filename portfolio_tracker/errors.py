@@ -61,3 +61,6 @@ class DatabaseError(ApplicationError):
 
 class InvalidAssetError(PortfolioTrackerError):
     pass
+
+class InvalidAmountError(PortfolioTrackerError):
+    pass
