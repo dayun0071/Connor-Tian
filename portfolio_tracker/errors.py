@@ -49,3 +49,6 @@ class InsufficientSharesError(PortfolioTrackerError):
 
 class ValuationError(PortfolioTrackerError):
     pass
+
+class PortfolioNotEmptyError(PortfolioTrackerError):
+    pass

@@ -6,6 +6,7 @@ from ..errors import (
     DuplicatePortfolioError,
     PortfolioNotFoundError,
     NoPortfolioSelectedError,
+    PortfolioNotEmptyError,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,3 +73,25 @@ def get_selected_portfolio():
         raise NoPortfolioSelectedError("Select a portfolio first.")
 
     return _selected_portfolio
+
+def delete_portfolio(name):
+    global _selected_portfolio
+
+    portfolio = get_portfolio(name)
+
+    for position in portfolio.positions.values():
+        if position.quantity > 0:
+            raise PortfolioNotEmptyError(
+                "Sell all shares before deleting this portfolio."
+            )
+
+    key = name.strip().casefold()
+    del portfolios[key]
+
+    if _selected_portfolio is portfolio:
+        _selected_portfolio = None
+
+    logger.info(
+        "Deleted portfolio and its trade history: %s",
+        portfolio.name
+    )

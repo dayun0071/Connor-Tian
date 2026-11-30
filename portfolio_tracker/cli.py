@@ -6,6 +6,7 @@ from .services.portfolio_service import (
     list_portfolios,
     select_portfolio,
     get_selected_name,
+    delete_portfolio,
 )
 from decimal import Decimal, InvalidOperation
 from .services.price_service import set_current_price, get_current_price
@@ -30,6 +31,7 @@ def show_menu():
     print("9. Buy shares")
     print("10. Sell shares")
     print("11. View selected portfolio")
+    print("12. Delete empty portfolio")
     print("0. Quit")
 
 def handle_add_asset():
@@ -230,6 +232,18 @@ def handle_view_selected_portfolio():
 
     print(f"Total realized gain/loss: {view['realized_gain']}")
 
+def handle_delete_portfolio():
+    name = input("Empty portfolio to delete: ")
+
+    try:
+        delete_portfolio(name)
+    except PortfolioTrackerError as error:
+        logger.warning("Delete portfolio rejected: %s", error)
+        print(error)
+    else:
+        print("Portfolio, its trade history and realized gains removed.")
+        print("Shared cash is unchanged.")
+
 def run_cli():
     show_welcome()
     while True:
@@ -261,6 +275,8 @@ def run_cli():
             handle_sell()
         elif choice == "11":
             handle_view_selected_portfolio()
+        elif choice == "12":
+            handle_delete_portfolio()
         else:
             logger.warning("Invalid menu choice: %r", choice)
-            print("Invalid option. Please choose a number from 0 to 11.")
+            print("Invalid option. Please choose a number from 0 to 12.")
