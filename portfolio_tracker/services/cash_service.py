@@ -1,7 +1,11 @@
 import logging
 from decimal import Decimal, DecimalException, Inexact, localcontext
 
-from ..errors import InvalidDepositError
+from ..errors import (
+    InvalidDepositError,
+    InsufficientFundsError,
+    InvalidTradeError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,4 +36,28 @@ def deposit(amount):
 
     _balance = new_balance
     logger.info("Deposited %s; shared cash balance is %s", amount, _balance)
+    return _balance
+
+def spend_on_purchase(amount):
+    global _balance
+
+    if not isinstance(amount, Decimal) or not amount.is_finite():
+        raise InvalidTradeError("Purchase cost must be a finite number.")
+
+    if amount <= 0:
+        raise InvalidTradeError("Purchase cost must be greater than zero.")
+
+    if amount > _balance:
+        raise InsufficientFundsError("Not enough cash for this purchase.")
+
+    try:
+        with localcontext() as context:
+            context.traps[Inexact] = True
+            new_balance = _balance - amount
+    except DecimalException as error:
+        raise InvalidTradeError(
+            "Purchase exceeds the supported cash range or precision."
+        ) from error
+
+    _balance = new_balance
     return _balance

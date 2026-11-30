@@ -1,3 +1,4 @@
+from .services.trading_service import buy_asset
 from .services.cash_service import deposit, get_balance
 from .services.portfolio_service import (
     create_portfolio,
@@ -25,6 +26,7 @@ def show_menu():
     print("6. Select portfolio")
     print("7. Deposit funds")
     print("8. View cash balance")
+    print("9. Buy shares")
     print("0. Quit")
 
 def handle_add_asset():
@@ -130,6 +132,28 @@ def handle_deposit():
 def handle_view_cash():
     print(f"Shared cash balance: {get_balance()}")
 
+def handle_buy():
+    ticker = input("Enter ticker: ")
+
+    try:
+        quantity = Decimal(input("Number of whole shares: ").strip())
+        price = Decimal(input("Buy price per share: ").strip())
+    except InvalidOperation:
+        logger.warning("Buy rejected: invalid numeric input")
+        print("Enter valid numbers for quantity and price.")
+        return
+
+    try:
+        position = buy_asset(ticker, quantity, price)
+    except PortfolioTrackerError as error:
+        logger.warning("Buy rejected: %s", error)
+        print(error)
+    else:
+        print(f"Bought {quantity} shares of {position.ticker} at {price}.")
+        print(f"Current total holding: {position.quantity}")
+        print(f"Average cost: {position.average_cost}")
+        print(f"Shared cash balance: {get_balance()}")
+
 def run_cli():
     show_welcome()
     while True:
@@ -155,6 +179,8 @@ def run_cli():
             handle_deposit()
         elif choice == "8":
             handle_view_cash()
+        elif choice == "9":
+            handle_buy()
         else:
             logger.warning("Invalid menu choice: %r", choice)
-            print("Invalid option. Please choose a number from 0 to 8.")
+            print("Invalid option. Please choose a number from 0 to 9.")

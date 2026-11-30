@@ -5,6 +5,7 @@ from ..errors import (
     InvalidPortfolioError,
     DuplicatePortfolioError,
     PortfolioNotFoundError,
+    NoPortfolioSelectedError,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,3 +66,9 @@ def get_selected_name():
         return None
 
     return _selected_portfolio.name
+
+def get_selected_portfolio():
+    if _selected_portfolio is None:
+        raise NoPortfolioSelectedError("Select a portfolio before trading.")
+
+    return _selected_portfolio

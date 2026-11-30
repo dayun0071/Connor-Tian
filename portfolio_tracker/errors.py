@@ -28,3 +28,18 @@ class PortfolioNotFoundError(PortfolioTrackerError):
 
 class InvalidDepositError(PortfolioTrackerError):
     pass
+
+class NoPortfolioSelectedError(PortfolioTrackerError):
+    pass
+
+
+class InvalidQuantityError(PortfolioTrackerError):
+    pass
+
+
+class InsufficientFundsError(PortfolioTrackerError):
+    pass
+
+
+class InvalidTradeError(PortfolioTrackerError):
+    pass
