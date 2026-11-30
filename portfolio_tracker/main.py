@@ -1,5 +1,6 @@
 import logging
 
+from .storage.transactions import configure_storage
 from .cli import run_cli
 from .errors import DatabaseError
 from .storage.database import (
@@ -27,6 +28,7 @@ def main():
     try:
         engine = build_engine()
         create_tables(engine)
+        configure_storage(engine)
         logger.info("Database initialized")
 
         run_cli()
@@ -53,6 +55,7 @@ def main():
         exit_code = 1
 
     finally:
+        configure_storage(None)
         if engine is not None:
             try:
                 close_engine(engine)
