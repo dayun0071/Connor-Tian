@@ -1,5 +1,5 @@
+from portfolio_tracker.storage.portfolio_store import PortfolioStore
 from contextlib import contextmanager
-
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -22,7 +22,7 @@ def configure_storage(engine):
 class Stores:
     def __init__(self, session):
         self.assets = AssetStore(session)
-
+        self.portfolios = PortfolioStore(session)
 
 @contextmanager
 def transaction():
