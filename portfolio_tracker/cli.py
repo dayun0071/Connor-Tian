@@ -1,4 +1,4 @@
-from .services.trading_service import buy_asset
+from .services.trading_service import buy_asset, sell_asset
 from .services.cash_service import deposit, get_balance
 from .services.portfolio_service import (
     create_portfolio,
@@ -27,6 +27,7 @@ def show_menu():
     print("7. Deposit funds")
     print("8. View cash balance")
     print("9. Buy shares")
+    print("10. Sell shares")
     print("0. Quit")
 
 def handle_add_asset():
@@ -154,6 +155,37 @@ def handle_buy():
         print(f"Average cost: {position.average_cost}")
         print(f"Shared cash balance: {get_balance()}")
 
+def handle_sell():
+    ticker = input("Enter ticker: ")
+
+    try:
+        quantity = Decimal(input("Number of whole shares to sell: ").strip())
+        price = Decimal(input("Sell price per share: ").strip())
+    except InvalidOperation:
+        logger.warning("Sell rejected: invalid numeric input")
+        print("Enter valid numbers for quantity and price.")
+        return
+
+    try:
+        trade, remaining_position, total_gain = sell_asset(
+            ticker, quantity, price
+        )
+    except PortfolioTrackerError as error:
+        logger.warning("Sell rejected: %s", error)
+        print(error)
+    else:
+        print(f"Sold {trade.quantity} shares of {trade.ticker} at {trade.price}.")
+        print(f"Realized gain/loss on this sale: {trade.realized_gain}")
+
+        if remaining_position is None:
+            print("No shares of this asset remain in the selected portfolio.")
+        else:
+            print(f"Remaining shares: {remaining_position.quantity}")
+            print(f"Average cost: {remaining_position.average_cost}")
+
+        print(f"Portfolio total realized gain/loss: {total_gain}")
+        print(f"Shared cash balance: {get_balance()}")
+
 def run_cli():
     show_welcome()
     while True:
@@ -181,6 +213,8 @@ def run_cli():
             handle_view_cash()
         elif choice == "9":
             handle_buy()
+        elif choice == "10":
+            handle_sell()
         else:
             logger.warning("Invalid menu choice: %r", choice)
-            print("Invalid option. Please choose a number from 0 to 9.")
+            print("Invalid option. Please choose a number from 0 to 10.")
