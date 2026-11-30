@@ -1,3 +1,4 @@
+from portfolio_tracker.storage.cash_store import CashStore
 from portfolio_tracker.storage.trade_store import TradeStore
 from portfolio_tracker.storage.portfolio_store import PortfolioStore
 from contextlib import contextmanager
@@ -25,7 +26,7 @@ class Stores:
         self.assets = AssetStore(session)
         self.portfolios = PortfolioStore(session)
         self.trades = TradeStore(session)
-
+        self.cash = CashStore(session)
 @contextmanager
 def transaction():
     factory = _session_factory
