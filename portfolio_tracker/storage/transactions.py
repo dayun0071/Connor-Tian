@@ -1,3 +1,4 @@
+from portfolio_tracker.storage.trade_store import TradeStore
 from portfolio_tracker.storage.portfolio_store import PortfolioStore
 from contextlib import contextmanager
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,6 +24,7 @@ class Stores:
     def __init__(self, session):
         self.assets = AssetStore(session)
         self.portfolios = PortfolioStore(session)
+        self.trades = TradeStore(session)
 
 @contextmanager
 def transaction():
