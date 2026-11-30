@@ -1,0 +1,78 @@
+import pytest
+from sqlalchemy import create_engine, event, select
+
+from portfolio_tracker.services.asset_service import add_asset
+from portfolio_tracker.services.portfolio_service import (
+    clear_selection,
+    get_selected_name,
+)
+from portfolio_tracker.services.price_service import current_prices
+from portfolio_tracker.storage.base import Base
+from portfolio_tracker.storage.database import create_tables
+from portfolio_tracker.storage.transactions import configure_storage
+
+
+@pytest.fixture(autouse=True)
+def isolated_database():
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"autocommit": False},
+    )
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection, connection_record):
+        previous = connection.autocommit
+        connection.autocommit = True
+
+        try:
+            connection.execute("PRAGMA foreign_keys=ON")
+        finally:
+            connection.autocommit = previous
+
+    try:
+        configure_storage(None)
+        clear_selection()
+        current_prices.clear()
+        create_tables(engine)
+
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql(
+                "PRAGMA foreign_keys"
+            ).scalar() == 1
+
+        configure_storage(engine)
+        yield engine
+
+    finally:
+        configure_storage(None)
+        clear_selection()
+        current_prices.clear()
+        engine.dispose()
+
+
+@pytest.fixture
+def existing_asset(isolated_database):
+    return add_asset("AAPL", "Apple")
+
+
+@pytest.fixture
+def app_snapshot(isolated_database):
+    def capture():
+        with isolated_database.connect() as connection:
+            tables = {
+                table.name: [
+                    tuple(row)
+                    for row in connection.execute(
+                        select(table).order_by(table.c.id)
+                    ).all()
+                ]
+                for table in Base.metadata.sorted_tables
+            }
+
+        return {
+            "tables": tables,
+            "selected": get_selected_name(),
+            "prices": dict(current_prices),
+        }
+
+    return capture
