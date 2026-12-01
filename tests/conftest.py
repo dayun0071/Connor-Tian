@@ -1,10 +1,15 @@
+from decimal import Decimal
+
+from portfolio_tracker.services.cash_service import deposit
 import pytest
 from sqlalchemy import create_engine, event, select
 
 from portfolio_tracker.services.asset_service import add_asset
 from portfolio_tracker.services.portfolio_service import (
     clear_selection,
+    create_portfolio,
     get_selected_name,
+    select_portfolio,
 )
 from portfolio_tracker.services.price_service import current_prices
 from portfolio_tracker.storage.base import Base
@@ -76,3 +81,14 @@ def app_snapshot(isolated_database):
         }
 
     return capture
+
+@pytest.fixture
+def funded_account(existing_asset):
+    create_portfolio("Tech", "Growth")
+    select_portfolio("Tech")
+    deposit(Decimal("1000"))
+
+    return {
+        "portfolio": "Tech",
+        "ticker": existing_asset.ticker,
+    }
