@@ -1,179 +1,236 @@
-# Portfolio Tracker — Assignment 1
+# Portfolio Tracker — Assignment 2
 
-A command-line application for managing assets, named investment portfolios, shared cash, trades, and gains or losses.
+A command-line portfolio tracker with MySQL persistence, SQLAlchemy models, and pytest tests.
 
-This version stores data in memory. Assets, prices, portfolios, cash, and trade history are lost when the program exits.
+The database stores assets, portfolio details, trades, and cash entries. Holdings, average costs, realized gains, and cash balances are calculated from these records.
 
-## Setup and run
+Current market prices and the selected portfolio are kept in memory. After restarting the application, select a portfolio again and re-enter its current prices.
 
-The current development environment uses Python 3.13.17 on Windows. The application uses only the Python standard library.
+## Requirements
 
-For a new checkout, run these commands from a directory where you want to create the project folder:
+The development environment uses:
+
+- Python 3.13.17 on Windows.
+- MySQL Server 8.0.43 with InnoDB.
+- SQLAlchemy, PyMySQL, python-dotenv, and pytest, installed from `requirements.txt`.
+
+MySQL Workbench is optional. The commands below use PowerShell and the MySQL command-line client.
+
+## Set up a new checkout
 
 ```powershell
-git clone --branch assignment1-resubmission https://github.com/dayun0071/Connor-Tian.git
+git clone --branch assignment2 https://github.com/dayun0071/Connor-Tian.git
 cd Connor-Tian
-```
-
-If you already have this submission checked out, start from the repository root.
-
-Create a virtual environment and install the listed dependencies:
-
-```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Start the application:
+Run the remaining PowerShell commands from this project folder.
+
+## Create the database and application account
+
+Install and configure MySQL Server, and keep it running.
+
+The development server uses port `3307`. If your server uses another port, use that port in both the connection command and `.env`.
+
+Connect with a MySQL administrator account:
+
+```powershell
+& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -h 127.0.0.1 -P 3307 -u root -p
+```
+
+For a new database and account, run the following at the `mysql>` prompt. Replace the password placeholder with your own password.
+
+```sql
+CREATE DATABASE portfolioa2
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_0900_bin;
+
+CREATE USER 'portfolio_app'@'127.0.0.1'
+    IDENTIFIED BY 'REPLACE_WITH_YOUR_PASSWORD';
+
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX, REFERENCES
+    ON portfolioa2.*
+    TO 'portfolio_app'@'127.0.0.1';
+```
+
+Account creation and permission assignment are separate operations. See the MySQL documentation for [CREATE USER](https://dev.mysql.com/doc/refman/8.0/en/create-user.html) and [GRANT](https://dev.mysql.com/doc/refman/8.0/en/grant.html).
+
+Exit the MySQL client:
+
+```text
+exit
+```
+
+## Configure the application
+
+On a fresh checkout, copy the example settings file:
+
+```powershell
+Copy-Item -LiteralPath .env.example -Destination .env
+```
+
+Edit `.env` to match your database account:
+
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=3307
+DB_USER=portfolio_app
+DB_PASSWORD='REPLACE_WITH_YOUR_PASSWORD'
+DB_NAME=portfolioa2
+```
+
+Use the application account's password, rather than the administrator password.
+
+The real `.env` file is ignored by Git. `.env.example` contains placeholders and is committed.
+
+## Run the application
 
 ```powershell
 .\.venv\Scripts\python.exe -m portfolio_tracker.main
 ```
 
-These commands use the virtual environment's interpreter directly. If the environment is already activated, the application can also be started with:
+The database and account must already exist. The application creates missing tables at startup. It does not migrate the structure of existing tables.
 
-```powershell
-python -m portfolio_tracker.main
-```
+Database connection or initialization failures produce a readable message and an error exit status. Details are recorded in `portfolio_tracker.log`.
 
-There are currently no third-party dependencies, so `requirements.txt` contains only an explanatory comment.
-
-Logs are written to `portfolio_tracker.log` in the working directory. When following these instructions, that is the repository root. The virtual environment, Python caches, and log files are excluded from Git.
-
-## Using the application
+## Menu
 
 | Option | Action |
-| --- | --- |
+|---|---|
 | 0 | Quit |
-| 1 | View assets and their current prices |
+| 1 | View assets and current prices |
 | 2 | Add an asset |
-| 3 | Set an asset's current price |
+| 3 | Set a current price |
 | 4 | Create a portfolio |
-| 5 | List portfolios and identify the selected portfolio |
+| 5 | List portfolios |
 | 6 | Select a portfolio |
-| 7 | Deposit funds |
-| 8 | View the shared cash balance |
-| 9 | Buy shares in the selected portfolio |
-| 10 | Sell shares from the selected portfolio |
-| 11 | View the selected portfolio's holdings and valuation |
-| 12 | Delete a portfolio that has no remaining shares |
+| 7 | Deposit cash |
+| 8 | View shared cash |
+| 9 | Buy shares |
+| 10 | Sell shares |
+| 11 | View the selected portfolio |
+| 12 | Delete a portfolio with no remaining shares |
 
-Creating a portfolio does not automatically select it. Select a portfolio before trading.
+Creating a portfolio does not select it automatically. Select one before trading.
 
-All portfolios share one cash balance, but each portfolio has independent holdings and average costs.
+All portfolios share one cash balance. Each portfolio has separate holdings, average costs, trade history, and realized gains.
 
-Trade prices and current market prices are separate. Buying or selling does not update an asset's current market price.
+## Application structure
 
-## Package layout and responsibilities
+| Area | Responsibility |
+|---|---|
+| Entry point | Logging, database initialization, application startup and shutdown |
+| CLI | Input conversion, menu handling, output, and expected error messages |
+| Domain objects | Assets, portfolios, positions, and trades |
+| Services | Business rules, calculations, and operation boundaries |
+| Storage | SQLAlchemy models, database configuration, repositories, and transactions |
+| Money conversion | Exact conversion between Decimal amounts and integer storage units |
+| Portfolio rebuilding | Reconstruct holdings and realized gains from ordered trades |
+| Tests | Isolated service tests, controlled quotes, refusal checks, and rollback checks |
 
-| Module or package | Responsibility |
-| --- | --- |
-| `portfolio_tracker` | Top-level package; its initializer marks the application as a Python package. |
-| `portfolio_tracker.main` | Configures file logging, starts the CLI, and handles clean shutdown and unexpected failures. |
-| `portfolio_tracker.cli` | Reads input, converts numeric text, calls services, displays results, and handles expected errors. |
-| `portfolio_tracker.errors` | Defines the application error hierarchy and specific business errors. |
-| `portfolio_tracker.domain` | Package containing domain objects. |
-| `portfolio_tracker.domain.asset` | Defines an asset's ticker and name, without a current price. |
-| `portfolio_tracker.domain.portfolio` | Defines portfolios, positions, and trade records. |
-| `portfolio_tracker.services` | Package containing business rules and calculations. |
-| `portfolio_tracker.services.asset_service` | Adds, lists, and finds assets; normalizes tickers and rejects duplicates. |
-| `portfolio_tracker.services.price_service` | Stores and validates current prices separately from asset definitions. |
-| `portfolio_tracker.services.portfolio_service` | Creates, lists, finds, selects, and deletes portfolios. |
-| `portfolio_tracker.services.cash_service` | Maintains shared cash and validates deposits and trading cash movements. |
-| `portfolio_tracker.services.trading_service` | Validates buys and sells, updates holdings, records trades, and calculates average cost and realized gains. |
-| `portfolio_tracker.services.valuation_service` | Calculates position values and portfolio totals, including incomplete valuations when prices are missing. |
+A business operation uses one transaction. Storage methods do not independently commit. If an operation fails, its pending changes are rolled back.
 
-Business services do not call `input()` or `print()`. Trading and valuation calculations remain outside the CLI.
+## Data design
 
-## Five design decisions
+There are four tables:
 
-### 1. Whole shares only
+- `assets`: asset ticker and name.
+- `portfolios`: portfolio name and strategy.
+- `trades`: portfolio, asset, side, quantity, execution price, and timestamp.
+- `cash_entries`: deposit and trading cash movements.
 
-Fractional shares are not supported. Trade quantities must be positive, finite whole numbers. Fractional quantities are rejected rather than rounded.
+Every table has a surrogate integer primary key.
 
-This keeps quantity validation straightforward and makes the supported trading behavior explicit.
+Balances, holdings, average costs, and gains are derived from stored facts rather than stored as additional totals.
 
-### 2. Tickers are case-insensitive
+## Design decisions
 
-Tickers have surrounding whitespace removed and are converted to uppercase. For example, `aapl`, `AAPL`, and ` AAPL ` identify the same asset.
+### 1. Current prices remain in memory
 
-This prevents duplicate assets caused by differences in capitalization or accidental spaces.
+Manually entered current prices are separate from execution prices.
 
-Portfolio names also ignore surrounding whitespace and case when matching, while preserving their display spelling.
+Current prices must be finite, nonnegative Decimal values. They are not restricted to four decimal places because they are not stored in the database.
 
-### 3. Fully sold positions are hidden
+This keeps the temporary manual price source separate from durable trading history. The trade-off is that prices must be entered again after restarting.
 
-Selling the last share removes the position from the portfolio's current holdings.
+### 2. Exact storage units and whole shares
 
-Its trade records and realized gains remain in the portfolio. This keeps the holdings view focused on investments still owned while preserving the result of completed trades.
+Trade quantities are positive whole shares stored as integers. Fractional quantities are rejected.
 
-Buying the same asset again starts a new position with a new average cost. Deleting an empty portfolio removes its history and accumulated realized gains without changing shared cash.
+Deposits, execution prices, and cash entries use integer units representing `0.0001`. For example, `12.3456` is stored as `123456` units.
 
-### 4. Missing prices are unknown, not zero
+Amounts requiring more than four decimal places are rejected instead of silently rounded. Extra trailing zeros are accepted.
 
-The asset list displays `Not set` when no current price exists. In the portfolio report, unavailable prices, market values, and unrealized gains display as `N/A`.
+Buying 3 shares at `33.3333` costs exactly `99.9999`.
 
-If any holding lacks a price, the report is marked `Valuation INCOMPLETE`. The displayed market value and unrealized gain are explicitly labeled as known-price subtotals.
+Individual stored quantities and monetary entries must fit their supported integer ranges. The shared balance is summed using Python integers and may exceed the range of one cash entry.
 
-An unknown price does not establish that an asset is worthless. A price of zero is therefore treated differently: it is valid and participates in the calculations normally.
+Average costs and realized gains use a separate Decimal context with 28 significant digits and half-even rounding. Valuations use the active Decimal context, normally 28 significant digits. Display values are not forced to two decimal places.
 
-Realized gains remain available even when current prices are missing.
+This preserves exact cash movements while allowing derived averages that cannot always be represented with four decimal places.
 
-### 5. User messages and logs serve different purposes
+### 3. Database constraints support service validation
 
-Expected input errors and business refusals are explained to the user and recorded as warnings where the CLI handles them.
+The database enforces:
 
-Successful state-changing operations are recorded at the information level in their service modules. Startup and normal shutdown are also recorded.
+- Primary keys and required fields.
+- Unique stored asset tickers and portfolio names.
+- Foreign keys between related records.
+- Valid trade sides, positive quantities, and permitted execution-price signs.
+- Valid cash-entry kinds and amount signs.
+- At most one cash entry linked to a particular trade.
 
-Unexpected exceptions are handled at the application entry point. The user sees a friendly message, while the full traceback is written to the log for diagnosis.
+Services normalize tickers and match portfolio names using `casefold()`. The database's binary uniqueness constraint does not perform that Python normalization.
 
-This gives users understandable feedback while preserving technical details for troubleshooting. Ctrl+C and end-of-input are handled as clean exits.
+Services also enforce sufficient cash, sufficient shares, and the rule that a portfolio must have no remaining holdings before deletion.
 
-## Calculation rules
+Database constraints protect stored record integrity. Service checks provide understandable business errors and enforce rules involving multiple records.
 
-- Buy cost = quantity × buy price.
-- New average cost = (old quantity × old average cost + buy cost) ÷ new quantity.
-- Selling reduces quantity but leaves the remaining position's average cost unchanged.
-- Realized gain on a sale = (sell price − average cost) × quantity sold.
-- Market value = current price × quantity held.
-- Unrealized gain = (current price − average cost) × quantity held.
+## Rules carried over from Assignment 1
 
-Deposits and buy prices must be greater than zero. Current prices and sell prices may be zero.
+- Tickers ignore surrounding whitespace and are stored in uppercase.
+- Portfolio-name matching ignores surrounding whitespace and case while preserving display spelling.
+- Buys use quantity-weighted average cost.
+- Selling leaves the remaining position's average cost unchanged.
+- Selling the final share removes the position but retains its history and realized gains.
+- Buying again after a full exit starts a new position with a new average cost.
+- Missing current prices are unknown, not zero. Reports mark incomplete valuations and show known-price subtotals.
+- Zero is a valid current price and sell price.
+- Expected refusals are shown to the user and logged. Unexpected failures are logged with diagnostic details.
 
-Cash, quantities, and prices use `Decimal`, created from text rather than floating-point values. Cash updates and trade cost/quantity calculations reject inexact arithmetic. Average costs, gains, and valuations use Decimal's default 28-significant-digit arithmetic. Displaying a value does not impose a fixed number of decimal places.
+Deleting a portfolio removes its trades and realized gains. Its cash entries remain, with their deleted-trade links cleared, so shared cash does not change.
 
-## Manual verification guide
+## Run the tests
 
-The following steps describe a manual check and its expected results.
+From the project folder:
 
-Start a fresh application session:
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
-1. Add `AAPL` with the name `Apple`.
-2. Create and select a portfolio named `Growth`.
-3. Deposit `1000`.
-4. Buy 10 shares at 20, then 5 shares at 26.
-   - Holding: 15 shares.
-   - Average cost: 22.
-   - Cash: 670.
-5. Sell 4 shares at 25.
-   - Remaining holding: 11 shares.
-   - Average cost: still 22.
-   - Realized gain: 12.
-   - Cash: 770.
-6. Set the current price to 30 and view the portfolio.
-   - Market value: 330.
-   - Unrealized gain: 88.
-   - Realized gain: 12.
-7. Attempt to delete the portfolio. Deletion should be refused while shares remain.
-8. Sell the remaining 11 shares at zero.
-   - No remaining position.
-   - Accumulated realized gain/loss: −230.
-   - Cash: still 770.
-9. Delete the portfolio.
-   - The portfolio is removed.
-   - Its selection is cleared.
-   - Cash remains 770.
+With the virtual environment activated, the equivalent command is:
 
-Also check duplicate names, unknown assets, missing portfolio selection, insufficient cash, insufficient shares, invalid numeric input, zero boundaries, missing current prices, and independent holdings in separate portfolios.
+```powershell
+python -m pytest -q
+```
 
-No automated test suite is included in this Assignment 1 version.
+MySQL does not need to be running for these tests. They use isolated SQLite databases in memory.
+
+The current suite contains 153 tests covering assets, cash, buying, selling, portfolio management, prices, valuations, transaction rollback, and storage reinitialization.
+
+Storage reinitialization tests retain the same in-memory database. They are separate from manually exiting and restarting the MySQL-backed application.
+
+## How the tests work
+Each test starts with a new, empty SQLite database in memory. The test fixture creates the tables and connects the services to this database. This means the tests do not use my real MySQL database.
+
+Fixtures also prepare data that several tests need, such as an asset, a selected portfolio, and a cash balance of 1000. When a test finishes, the setup clears the selected portfolio and current prices and closes the test database. The next test starts fresh, so earlier tests cannot change its results.
+
+## Intentional bug experiment
+For this experiment, I temporarily changed the average-cost calculation in `portfolio_rebuild.py`. Instead of using the quantities to calculate a weighted average, I changed it to take the simple average of the previous average cost and the new purchase price.
+
+The test buys 2 shares at 100 and another 3 shares at 150. The correct average cost is `(2 × 100 + 3 × 150) ÷ 5 = 130`. The incorrect formula gives `(100 + 150) ÷ 2 = 125`.
+
+The test `test_repeat_buy_uses_quantity_weighted_average` failed at the average-cost assertion. The failure report showed:
+AssertionError: assert Decimal('125.0000') == Decimal('130')
+This showed that the test could detect a calculation that ignored the number of shares bought. After restoring the weighted-average formula, the full test suite passed all 153 tests.
