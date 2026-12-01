@@ -1,0 +1,230 @@
+from decimal import Decimal
+
+import pytest
+
+from portfolio_tracker.errors import (
+    AssetNotFoundError,
+    InsufficientFundsError,
+    InvalidPriceError,
+    InvalidQuantityError,
+    InvalidTradeError,
+    NoPortfolioSelectedError,
+)
+from portfolio_tracker.services.cash_service import deposit, get_balance
+from portfolio_tracker.services.portfolio_service import (
+    clear_selection,
+    create_portfolio,
+    get_portfolio,
+    select_portfolio,
+)
+from portfolio_tracker.services.trading_service import buy_asset
+
+
+def test_buy_saves_position_trade_and_cash(funded_account):
+    position = buy_asset(" aapl ", Decimal("2"), Decimal("100"))
+
+    assert position.ticker == "AAPL"
+    assert position.quantity == Decimal("2")
+    assert position.average_cost == Decimal("100")
+    assert get_balance() == Decimal("800")
+
+    saved = get_portfolio(funded_account["portfolio"])
+
+    assert set(saved.positions) == {"AAPL"}
+    assert saved.positions["AAPL"].quantity == Decimal("2")
+    assert saved.positions["AAPL"].average_cost == Decimal("100")
+    assert saved.realized_gain == Decimal("0")
+    assert [
+        (trade.side, trade.ticker, trade.quantity, trade.price)
+        for trade in saved.trades
+    ] == [("BUY", "AAPL", Decimal("2"), Decimal("100"))]
+
+
+def test_repeat_buy_uses_quantity_weighted_average(funded_account):
+    ticker = funded_account["ticker"]
+
+    buy_asset(ticker, Decimal("2"), Decimal("100"))
+    buy_asset(ticker, Decimal("3"), Decimal("150"))
+
+    saved = get_portfolio(funded_account["portfolio"])
+
+    assert saved.positions[ticker].quantity == Decimal("5")
+    assert saved.positions[ticker].average_cost == Decimal("130")
+    assert saved.realized_gain == Decimal("0")
+    assert get_balance() == Decimal("350")
+    assert [
+        (trade.side, trade.quantity, trade.price)
+        for trade in saved.trades
+    ] == [
+        ("BUY", Decimal("2"), Decimal("100")),
+        ("BUY", Decimal("3"), Decimal("150")),
+    ]
+
+
+def test_buy_preserves_four_decimal_places(funded_account):
+    buy_asset(
+        funded_account["ticker"],
+        Decimal("3"),
+        Decimal("0.1234"),
+    )
+
+    saved = get_portfolio(funded_account["portfolio"])
+
+    assert saved.positions["AAPL"].quantity == Decimal("3")
+    assert saved.positions["AAPL"].average_cost == Decimal("0.1234")
+    assert saved.trades[0].price == Decimal("0.1234")
+    assert get_balance() == Decimal("999.6298")
+
+
+def test_buy_can_use_exactly_all_available_cash(funded_account):
+    buy_asset(
+        funded_account["ticker"],
+        Decimal("10"),
+        Decimal("100"),
+    )
+
+    saved = get_portfolio(funded_account["portfolio"])
+
+    assert saved.positions["AAPL"].quantity == Decimal("10")
+    assert saved.positions["AAPL"].average_cost == Decimal("100")
+    assert get_balance() == Decimal("0")
+
+
+def test_portfolios_have_separate_positions_and_shared_cash(
+    funded_account,
+):
+    ticker = funded_account["ticker"]
+    buy_asset(ticker, Decimal("2"), Decimal("100"))
+
+    create_portfolio("Other", "Different strategy")
+    select_portfolio("Other")
+    buy_asset(ticker, Decimal("1"), Decimal("150"))
+
+    first = get_portfolio(funded_account["portfolio"])
+    second = get_portfolio("Other")
+
+    assert first.positions[ticker].quantity == Decimal("2")
+    assert first.positions[ticker].average_cost == Decimal("100")
+    assert second.positions[ticker].quantity == Decimal("1")
+    assert second.positions[ticker].average_cost == Decimal("150")
+    assert len(first.trades) == 1
+    assert len(second.trades) == 1
+    assert get_balance() == Decimal("650")
+
+
+@pytest.mark.parametrize(
+    "quantity",
+    [
+        Decimal("0"),
+        Decimal("-1"),
+        Decimal("1.5"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("9223372036854775808"),
+        1.0,
+        True,
+    ],
+)
+def test_invalid_buy_quantity_leaves_state_unchanged(
+    funded_account, app_snapshot, quantity,
+):
+    before = app_snapshot()
+
+    with pytest.raises(InvalidQuantityError):
+        buy_asset(
+            funded_account["ticker"],
+            quantity,
+            Decimal("100"),
+        )
+
+    assert app_snapshot() == before
+
+
+@pytest.mark.parametrize(
+    "price",
+    [
+        Decimal("0"),
+        Decimal("-1"),
+        Decimal("0.00001"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("922337203685477.5808"),
+        100.0,
+        True,
+    ],
+)
+def test_invalid_buy_price_leaves_state_unchanged(
+    funded_account, app_snapshot, price,
+):
+    before = app_snapshot()
+
+    with pytest.raises(InvalidPriceError):
+        buy_asset(
+            funded_account["ticker"],
+            Decimal("1"),
+            price,
+        )
+
+    assert app_snapshot() == before
+
+
+@pytest.mark.parametrize(
+    "quantity,price",
+    [
+        (Decimal("11"), Decimal("100")),
+        (Decimal("1"), Decimal("1000.0001")),
+    ],
+)
+def test_insufficient_cash_leaves_state_unchanged(
+    funded_account, app_snapshot, quantity, price,
+):
+    before = app_snapshot()
+
+    with pytest.raises(InsufficientFundsError):
+        buy_asset(funded_account["ticker"], quantity, price)
+
+    assert app_snapshot() == before
+
+
+def test_buy_unknown_asset_leaves_state_unchanged(
+    funded_account, app_snapshot,
+):
+    before = app_snapshot()
+
+    with pytest.raises(AssetNotFoundError):
+        buy_asset("MISSING", Decimal("1"), Decimal("100"))
+
+    assert app_snapshot() == before
+
+
+def test_buy_without_selection_leaves_state_unchanged(
+    funded_account, app_snapshot,
+):
+    clear_selection()
+    before = app_snapshot()
+
+    with pytest.raises(NoPortfolioSelectedError):
+        buy_asset(
+            funded_account["ticker"],
+            Decimal("1"),
+            Decimal("100"),
+        )
+
+    assert app_snapshot() == before
+
+
+def test_buy_value_overflow_leaves_state_unchanged(
+    funded_account, app_snapshot,
+):
+    deposit(Decimal("922337203685477.5807"))
+    deposit(Decimal("922337203685477.5807"))
+    before = app_snapshot()
+
+    with pytest.raises(InvalidTradeError):
+        buy_asset(
+            funded_account["ticker"],
+            Decimal("2"),
+            Decimal("922337203685477.5807"),
+        )
+
+    assert app_snapshot() == before
