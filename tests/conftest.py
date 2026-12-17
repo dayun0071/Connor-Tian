@@ -7,12 +7,7 @@ import pytest
 from sqlalchemy import create_engine, event, select
 
 from portfolio_tracker.services.asset_service import add_asset
-from portfolio_tracker.services.portfolio_service import (
-    clear_selection,
-    create_portfolio,
-    get_selected_name,
-    select_portfolio,
-)
+from portfolio_tracker.services.portfolio_service import create_portfolio
 from portfolio_tracker.services.price_service import current_prices
 from portfolio_tracker.storage.base import Base
 from portfolio_tracker.storage.database import create_tables
@@ -71,7 +66,6 @@ def isolated_database():
 
     try:
         configure_storage(None)
-        clear_selection()
         current_prices.clear()
         create_tables(engine)
 
@@ -85,7 +79,6 @@ def isolated_database():
 
     finally:
         configure_storage(None)
-        clear_selection()
         current_prices.clear()
         engine.dispose()
 
@@ -111,7 +104,6 @@ def app_snapshot(isolated_database):
 
         return {
             "tables": tables,
-            "selected": get_selected_name(),
             "prices": dict(current_prices),
         }
 
@@ -120,7 +112,6 @@ def app_snapshot(isolated_database):
 @pytest.fixture
 def funded_account(existing_asset):
     create_portfolio("Tech", "Growth")
-    select_portfolio("Tech")
     deposit(Decimal("1000"))
 
     return {

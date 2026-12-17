@@ -11,13 +11,10 @@ from portfolio_tracker.services.asset_service import (
 )
 from portfolio_tracker.services.cash_service import get_balance
 from portfolio_tracker.services.portfolio_service import (
-    clear_selection,
     create_portfolio,
     delete_portfolio,
     get_portfolio,
-    get_selected_name,
     list_portfolios,
-    select_portfolio,
 )
 from portfolio_tracker.services.price_service import (
     current_prices,
@@ -32,7 +29,6 @@ from portfolio_tracker.storage.transactions import configure_storage
 def reset_runtime(isolated_database):
     def reset():
         configure_storage(None)
-        clear_selection()
         current_prices.clear()
         configure_storage(isolated_database)
 
@@ -50,13 +46,12 @@ def recorded_account(funded_account, mock_market_price):
         Decimal("160"),
         Decimal("50"),
     ]
-    buy_asset("AAPL", Decimal("2"))
-    buy_asset("AAPL", Decimal("3"))
-    sell_asset("AAPL", Decimal("2"))
+    buy_asset(funded_account["portfolio"], "AAPL", Decimal("2"))
+    buy_asset(funded_account["portfolio"], "AAPL", Decimal("3"))
+    sell_asset(funded_account["portfolio"], "AAPL", Decimal("2"))
 
     create_portfolio("Other", "Income")
-    select_portfolio("Other")
-    buy_asset("MSFT", Decimal("1"))
+    buy_asset("Other", "MSFT", Decimal("1"))
 
     assert mock_market_price.call_args_list == [
         call("AAPL"), call("AAPL"), call("AAPL"), call("MSFT"),
@@ -71,8 +66,8 @@ def closed_account(funded_account, mock_market_price):
     ticker = funded_account["ticker"]
     mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
 
-    buy_asset(ticker, Decimal("2"))
-    sell_asset(ticker, Decimal("2"))
+    buy_asset(funded_account["portfolio"], ticker, Decimal("2"))
+    sell_asset(funded_account["portfolio"], ticker, Decimal("2"))
 
     assert mock_market_price.call_args_list == [call(ticker), call(ticker)]
     mock_market_price.reset_mock(side_effect=True)
@@ -85,7 +80,6 @@ def test_runtime_reset_rebuilds_saved_assets_portfolios_cash_and_trades(
     before = app_snapshot()
     reset_runtime()
 
-    assert get_selected_name() is None
     assert get_balance() == Decimal("620")
 
     assert {asset.ticker: asset.name for asset in list_assets()} == {
@@ -146,7 +140,6 @@ def test_fully_sold_history_and_realized_gain_survive_runtime_reset(
     reset_runtime()
     saved = get_portfolio(name)
 
-    assert get_selected_name() is None
     assert saved.positions == {}
     assert saved.realized_gain == Decimal("100")
     assert get_balance() == Decimal("1100")
@@ -177,7 +170,6 @@ def test_deleted_portfolio_stays_deleted_after_runtime_reset(
         get_portfolio(name)
 
     assert list_portfolios() == []
-    assert get_selected_name() is None
     assert get_asset(ticker).name == "Apple"
     assert get_balance() == Decimal("1100")
 

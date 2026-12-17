@@ -1,7 +1,7 @@
 from decimal import Decimal, DecimalException
 
 from ..errors import PriceUnavailableError, ValuationError
-from .portfolio_service import get_selected_portfolio
+from .portfolio_service import get_portfolio
 from .price_service import get_current_price
 
 
@@ -39,8 +39,8 @@ def _position_view(position):
     }
 
 
-def get_selected_portfolio_view():
-    portfolio = get_selected_portfolio()
+def get_portfolio_view(portfolio_name):
+    portfolio = get_portfolio(portfolio_name)
 
     rows = []
     missing_prices = []

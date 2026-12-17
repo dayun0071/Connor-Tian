@@ -11,11 +11,11 @@ from ..errors import (
     InvalidTradeError,
 )
 from ..storage.transactions import transaction
+from . import price_service
 from .cash_service import balance_units
 from .money import from_units, to_units
 from .portfolio_rebuild import rebuild_portfolio
-from .portfolio_service import get_selected_metadata
-from portfolio_tracker.services import price_service
+from .portfolio_service import require_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +39,10 @@ def _validate_quantity(quantity):
             "within the supported range."
         )
 
-    count = int(quantity)
-    return count
+    return int(quantity)
+
 
 def _trade_values(side, count, price):
-
     try:
         price_units = to_units(price)
     except InvalidAmountError as error:
@@ -66,9 +65,9 @@ def _trade_values(side, count, price):
     return count, price_units, change
 
 
-def _execute_trade(side, ticker, quantity):
+def _execute_trade(side, portfolio_name, ticker, quantity):
     with transaction() as work:
-        metadata = get_selected_metadata(work)
+        metadata = require_metadata(work, portfolio_name)
 
         if not isinstance(ticker, str):
             raise AssetNotFoundError(
@@ -97,9 +96,10 @@ def _execute_trade(side, ticker, quantity):
 
             if position is None or count > int(position.quantity):
                 raise InsufficientSharesError(
-                    "Not enough shares in the selected portfolio."
+                    "Not enough shares in this portfolio."
                 )
 
+        # Reject invalid quantities and overselling before requesting a quote.
         price = price_service.fetch_market_price(ticker)
         count, price_units, cash_change = _trade_values(
             side,
@@ -142,17 +142,17 @@ def _execute_trade(side, ticker, quantity):
     return updated, ticker
 
 
-def buy_asset(ticker, quantity):
+def buy_asset(portfolio_name, ticker, quantity):
     portfolio, ticker = _execute_trade(
-        "BUY", ticker, quantity
+        "BUY", portfolio_name, ticker, quantity
     )
 
     return portfolio.positions[ticker]
 
 
-def sell_asset(ticker, quantity):
+def sell_asset(portfolio_name, ticker, quantity):
     portfolio, ticker = _execute_trade(
-        "SELL", ticker, quantity
+        "SELL", portfolio_name, ticker, quantity
     )
 
     return (

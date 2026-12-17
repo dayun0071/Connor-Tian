@@ -8,21 +8,19 @@ from portfolio_tracker.errors import (
     InvalidPriceError,
     InvalidQuantityError,
     InvalidTradeError,
-    NoPortfolioSelectedError,
+    PortfolioNotFoundError,
     PriceUnavailableError,
 )
 from portfolio_tracker.services.cash_service import deposit, get_balance
 from portfolio_tracker.services.portfolio_service import (
-    clear_selection,
     create_portfolio,
     get_portfolio,
-    select_portfolio,
 )
 from portfolio_tracker.services.trading_service import buy_asset
 
 
 def test_buy_saves_position_trade_and_cash(funded_account, mock_market_price):
-    position = buy_asset(" aapl ", Decimal("2"))
+    position = buy_asset(funded_account["portfolio"], " aapl ", Decimal("2"))
 
     assert position.ticker == "AAPL"
     assert position.quantity == Decimal("2")
@@ -44,8 +42,8 @@ def test_buy_saves_position_trade_and_cash(funded_account, mock_market_price):
 def test_repeat_buy_uses_quantity_weighted_average(funded_account, mock_market_price):
     ticker = funded_account["ticker"]
     mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
-    buy_asset(ticker, Decimal("2"))
-    buy_asset(ticker, Decimal("3"))
+    buy_asset(funded_account["portfolio"], ticker, Decimal("2"))
+    buy_asset(funded_account["portfolio"], ticker, Decimal("3"))
 
     saved = get_portfolio(funded_account["portfolio"])
 
@@ -65,6 +63,7 @@ def test_repeat_buy_uses_quantity_weighted_average(funded_account, mock_market_p
 def test_buy_preserves_four_decimal_places(funded_account, mock_market_price):
     mock_market_price.return_value = Decimal("0.1234")
     buy_asset(
+        funded_account["portfolio"],
         funded_account["ticker"],
         Decimal("3"),
     )
@@ -79,6 +78,7 @@ def test_buy_preserves_four_decimal_places(funded_account, mock_market_price):
 
 def test_buy_can_use_exactly_all_available_cash(funded_account, mock_market_price):
     buy_asset(
+        funded_account["portfolio"],
         funded_account["ticker"],
         Decimal("10"),
     )
@@ -95,11 +95,10 @@ def test_portfolios_have_separate_positions_and_shared_cash(
 ):
     ticker = funded_account["ticker"]
     mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
-    buy_asset(ticker, Decimal("2"))
+    buy_asset(funded_account["portfolio"], ticker, Decimal("2"))
 
     create_portfolio("Other", "Different strategy")
-    select_portfolio("Other")
-    buy_asset(ticker, Decimal("1"))
+    buy_asset("Other", ticker, Decimal("1"))
 
     first = get_portfolio(funded_account["portfolio"])
     second = get_portfolio("Other")
@@ -133,6 +132,7 @@ def test_invalid_buy_quantity_leaves_state_unchanged(
 
     with pytest.raises(InvalidQuantityError):
         buy_asset(
+            funded_account["portfolio"],
             funded_account["ticker"],
             quantity,
         )
@@ -160,6 +160,7 @@ def test_invalid_buy_price_leaves_state_unchanged(
     mock_market_price.return_value = price
     with pytest.raises(InvalidPriceError):
         buy_asset(
+            funded_account["portfolio"],
             funded_account["ticker"],
             Decimal("1"),
         )
@@ -180,7 +181,7 @@ def test_insufficient_cash_leaves_state_unchanged(
     before = app_snapshot()
     mock_market_price.return_value = price
     with pytest.raises(InsufficientFundsError):
-        buy_asset(funded_account["ticker"], quantity)
+        buy_asset(funded_account["portfolio"], funded_account["ticker"], quantity)
 
     assert app_snapshot() == before
 
@@ -191,23 +192,25 @@ def test_buy_unknown_asset_leaves_state_unchanged(
     before = app_snapshot()
 
     with pytest.raises(AssetNotFoundError):
-        buy_asset("MISSING", Decimal("1"),)
+        buy_asset(funded_account["portfolio"], "MISSING", Decimal("1"))
 
+    mock_market_price.assert_not_called()
     assert app_snapshot() == before
 
 
-def test_buy_without_selection_leaves_state_unchanged(
+def test_buy_with_unknown_portfolio_leaves_state_unchanged(
     funded_account, app_snapshot, mock_market_price
 ):
-    clear_selection()
     before = app_snapshot()
 
-    with pytest.raises(NoPortfolioSelectedError):
+    with pytest.raises(PortfolioNotFoundError):
         buy_asset(
+            "Missing",
             funded_account["ticker"],
             Decimal("1"),
         )
 
+    mock_market_price.assert_not_called()
     assert app_snapshot() == before
 
 
@@ -217,14 +220,16 @@ def test_buy_value_overflow_leaves_state_unchanged(
     deposit(Decimal("922337203685477.5807"))
     deposit(Decimal("922337203685477.5807"))
     before = app_snapshot()
-    mock_market_price.return_value = price = Decimal("922337203685477.5807")
+    mock_market_price.return_value = Decimal("922337203685477.5807")
     with pytest.raises(InvalidTradeError):
         buy_asset(
+            funded_account["portfolio"],
             funded_account["ticker"],
             Decimal("2"),
         )
 
     assert app_snapshot() == before
+
 
 def test_price_unavailable_leaves_state_unchanged(
     funded_account, mock_market_price, app_snapshot
@@ -237,6 +242,7 @@ def test_price_unavailable_leaves_state_unchanged(
 
     with pytest.raises(PriceUnavailableError):
         buy_asset(
+            funded_account["portfolio"],
             funded_account["ticker"],
             Decimal("1"),
         )

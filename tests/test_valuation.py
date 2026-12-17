@@ -3,17 +3,13 @@ from decimal import Decimal, Overflow, localcontext
 import pytest
 
 from portfolio_tracker.errors import (
-    NoPortfolioSelectedError,
+    PortfolioNotFoundError,
     PriceUnavailableError,
     ValuationError,
 )
 from portfolio_tracker.services import valuation_service
 from portfolio_tracker.services.asset_service import add_asset
-from portfolio_tracker.services.portfolio_service import (
-    clear_selection,
-    create_portfolio,
-    select_portfolio,
-)
+from portfolio_tracker.services.portfolio_service import create_portfolio
 from portfolio_tracker.services.trading_service import buy_asset, sell_asset
 
 
@@ -39,8 +35,8 @@ def quoted_holdings(funded_account, quotes):
         "AAPL": Decimal("100"),
         "MSFT": Decimal("50"),
     })
-    buy_asset("AAPL", Decimal("2"))
-    buy_asset("MSFT", Decimal("3"))
+    buy_asset(funded_account["portfolio"], "AAPL", Decimal("2"))
+    buy_asset(funded_account["portfolio"], "MSFT", Decimal("3"))
 
     # Later quotes change the valuation without changing the cost.
     quotes.update({
@@ -54,7 +50,7 @@ def test_valuation_calculates_each_position_and_totals_without_changes(
     quoted_holdings, app_snapshot,
 ):
     before = app_snapshot()
-    view = valuation_service.get_selected_portfolio_view()
+    view = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
     rows = {row["ticker"]: row for row in view["positions"]}
 
     assert view["name"] == "Tech"
@@ -89,7 +85,7 @@ def test_missing_price_is_unknown_and_totals_include_only_known_values(
 ):
     del quotes["MSFT"]
     before = app_snapshot()
-    view = valuation_service.get_selected_portfolio_view()
+    view = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
     rows = {row["ticker"]: row for row in view["positions"]}
 
     assert rows["AAPL"]["market_value"] == Decimal("240")
@@ -109,7 +105,7 @@ def test_all_missing_prices_produce_zero_known_subtotals(
 ):
     quotes.clear()
     before = app_snapshot()
-    view = valuation_service.get_selected_portfolio_view()
+    view = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert len(view["positions"]) == 2
     assert set(view["missing_prices"]) == {"AAPL", "MSFT"}
@@ -131,7 +127,7 @@ def test_zero_price_is_a_known_price_with_a_full_unrealized_loss(
         "AAPL": Decimal("0"),
         "MSFT": Decimal("50"),
     })
-    view = valuation_service.get_selected_portfolio_view()
+    view = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
     rows = {row["ticker"]: row for row in view["positions"]}
 
     assert rows["AAPL"]["current_price"] == Decimal("0")
@@ -145,7 +141,7 @@ def test_zero_price_is_a_known_price_with_a_full_unrealized_loss(
 def test_empty_portfolio_has_zero_totals_and_no_missing_prices(
     funded_account, mock_market_price,
 ):
-    assert valuation_service.get_selected_portfolio_view() == {
+    assert valuation_service.get_portfolio_view(funded_account["portfolio"]) == {
         "name": "Tech",
         "strategy": "Growth",
         "positions": [],
@@ -161,10 +157,10 @@ def test_partial_sale_keeps_realized_and_unrealized_gains_separate(
     quoted_holdings, quotes,
 ):
     quotes["AAPL"] = Decimal("130")
-    sell_asset("AAPL", Decimal("1"))
+    sell_asset(quoted_holdings["portfolio"], "AAPL", Decimal("1"))
 
     quotes["AAPL"] = Decimal("120")
-    view = valuation_service.get_selected_portfolio_view()
+    view = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert view["market_value"] == Decimal("240")
     assert view["unrealized_gain"] == Decimal("-10")
@@ -176,13 +172,13 @@ def test_closed_position_keeps_realized_gain_without_needing_a_quote(
     funded_account, quotes, mock_market_price,
 ):
     quotes["AAPL"] = Decimal("100")
-    buy_asset("AAPL", Decimal("2"))
+    buy_asset(funded_account["portfolio"], "AAPL", Decimal("2"))
     quotes["AAPL"] = Decimal("150")
-    sell_asset("AAPL", Decimal("2"))
+    sell_asset(funded_account["portfolio"], "AAPL", Decimal("2"))
 
     quotes.clear()
     mock_market_price.reset_mock()
-    view = valuation_service.get_selected_portfolio_view()
+    view = valuation_service.get_portfolio_view(funded_account["portfolio"])
 
     mock_market_price.assert_not_called()
     assert view["positions"] == []
@@ -192,25 +188,23 @@ def test_closed_position_keeps_realized_gain_without_needing_a_quote(
     assert view["missing_prices"] == []
 
 
-def test_valuation_uses_only_the_selected_portfolio(quoted_holdings, quotes):
+def test_valuation_uses_only_the_named_portfolio(quoted_holdings, quotes):
     quotes["AAPL"] = Decimal("130")
-    sell_asset("AAPL", Decimal("1"))
+    sell_asset(quoted_holdings["portfolio"], "AAPL", Decimal("1"))
 
     create_portfolio("Other", "Income")
-    select_portfolio("Other")
     quotes["AAPL"] = Decimal("80")
-    buy_asset("AAPL", Decimal("1"))
+    buy_asset("Other", "AAPL", Decimal("1"))
 
     quotes["AAPL"] = Decimal("120")
-    other = valuation_service.get_selected_portfolio_view()
+    other = valuation_service.get_portfolio_view("Other")
 
     assert [row["ticker"] for row in other["positions"]] == ["AAPL"]
     assert other["market_value"] == Decimal("120")
     assert other["unrealized_gain"] == Decimal("40")
     assert other["realized_gain"] == Decimal("0")
 
-    select_portfolio("Tech")
-    tech = valuation_service.get_selected_portfolio_view()
+    tech = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert tech["market_value"] == Decimal("240")
     assert tech["unrealized_gain"] == Decimal("-10")
@@ -221,27 +215,26 @@ def test_changing_quotes_updates_valuation_without_changing_saved_state(
     quoted_holdings, quotes, app_snapshot,
 ):
     before = app_snapshot()
-    first = valuation_service.get_selected_portfolio_view()
+    first = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert first["market_value"] == Decimal("360")
     assert first["unrealized_gain"] == Decimal("10")
 
     quotes["AAPL"] = Decimal("90")
-    second = valuation_service.get_selected_portfolio_view()
+    second = valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert second["market_value"] == Decimal("300")
     assert second["unrealized_gain"] == Decimal("-50")
     assert app_snapshot() == before
 
 
-def test_valuation_without_selection_leaves_state_unchanged(
+def test_valuation_with_unknown_portfolio_leaves_state_unchanged(
     funded_account, mock_market_price, app_snapshot,
 ):
-    clear_selection()
     before = app_snapshot()
 
-    with pytest.raises(NoPortfolioSelectedError):
-        valuation_service.get_selected_portfolio_view()
+    with pytest.raises(PortfolioNotFoundError):
+        valuation_service.get_portfolio_view("Missing")
 
     mock_market_price.assert_not_called()
     assert app_snapshot() == before
@@ -263,7 +256,7 @@ def test_nonfinite_quote_is_rejected_without_changing_state(
     before = app_snapshot()
 
     with pytest.raises(ValuationError):
-        valuation_service.get_selected_portfolio_view()
+        valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert app_snapshot() == before
 
@@ -287,6 +280,6 @@ def test_unrepresentable_valuation_leaves_state_unchanged(
         context.traps[Overflow] = True
 
         with pytest.raises(ValuationError):
-            valuation_service.get_selected_portfolio_view()
+            valuation_service.get_portfolio_view(quoted_holdings["portfolio"])
 
     assert app_snapshot() == before

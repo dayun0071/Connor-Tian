@@ -15,7 +15,6 @@ from portfolio_tracker.services.portfolio_service import (
     create_portfolio,
     delete_portfolio,
     get_portfolio,
-    get_selected_name,
     list_portfolios,
 )
 from portfolio_tracker.services.trading_service import buy_asset, sell_asset
@@ -44,7 +43,7 @@ def fail_after_write(patch, store_class, method_name):
 def trading_account(funded_account, mock_market_price):
     ticker = funded_account["ticker"]
     mock_market_price.return_value = Decimal("100")
-    buy_asset(ticker, Decimal("2"))
+    buy_asset(funded_account["portfolio"], ticker, Decimal("2"))
 
     # Count quotes for the failed trade and retry separately from setup.
     mock_market_price.assert_called_once_with(ticker)
@@ -82,7 +81,7 @@ def test_trade_failure_rolls_back_all_changes_and_allows_retry(
         )
 
         with pytest.raises(DatabaseError) as error:
-            operation(ticker, Decimal("1"))
+            operation(trading_account["portfolio"], ticker, Decimal("1"))
 
     assert reached == [True]
     assert error.value.__cause__ is failure
@@ -90,7 +89,7 @@ def test_trade_failure_rolls_back_all_changes_and_allows_retry(
     assert app_snapshot() == before
 
     # The failing database patch is gone. Retry at the same quoted price.
-    operation(ticker, Decimal("1"))
+    operation(trading_account["portfolio"], ticker, Decimal("1"))
     assert mock_market_price.call_args_list == [call(ticker), call(ticker)]
     saved = get_portfolio(trading_account["portfolio"])
 
@@ -169,19 +168,18 @@ def test_failed_portfolio_creation_is_rolled_back_and_can_be_retried(
 
     assert get_portfolio("Other").strategy == "Income"
     assert {p.name for p in list_portfolios()} == {"Tech", "Other"}
-    assert get_selected_name() == "Tech"
     assert get_balance() == Decimal("1000")
 
 
-def test_failed_deletion_restores_portfolio_history_cash_and_selection(
+def test_failed_deletion_restores_portfolio_history_and_cash(
     funded_account, app_snapshot, monkeypatch, mock_market_price,
 ):
     ticker = funded_account["ticker"]
     name = funded_account["portfolio"]
 
     mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
-    buy_asset(ticker, Decimal("2"))
-    sell_asset(ticker, Decimal("2"))
+    buy_asset(name, ticker, Decimal("2"))
+    sell_asset(name, ticker, Decimal("2"))
     assert mock_market_price.call_args_list == [call(ticker), call(ticker)]
 
     # Neither deleting the closed portfolio nor retrying needs a new quote.
@@ -206,6 +204,5 @@ def test_failed_deletion_restores_portfolio_history_cash_and_selection(
 
     mock_market_price.assert_not_called()
     assert list_portfolios() == []
-    assert get_selected_name() is None
     assert get_balance() == Decimal("1100")
     assert app_snapshot()["tables"]["trades"] == []

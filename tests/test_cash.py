@@ -4,10 +4,8 @@ import pytest
 
 from portfolio_tracker.errors import InvalidDepositError
 from portfolio_tracker.services.cash_service import deposit, get_balance
-from portfolio_tracker.services.portfolio_service import (
-    create_portfolio,
-    select_portfolio,
-)
+from portfolio_tracker.services.trading_service import buy_asset
+from portfolio_tracker.services.portfolio_service import create_portfolio
 
 
 def test_an_empty_account_has_zero_cash():
@@ -43,16 +41,20 @@ def test_supported_deposit_is_saved_without_rounding(amount, expected):
     assert get_balance() == expected
 
 
-def test_cash_is_shared_between_portfolios(funded_account):
+def test_cash_is_shared_between_portfolios(funded_account, mock_market_price):
     create_portfolio("Other", "Different strategy")
-    select_portfolio("Other")
 
     assert get_balance() == Decimal("1000")
 
     deposit(Decimal("25"))
-    select_portfolio(funded_account["portfolio"])
 
     assert get_balance() == Decimal("1025")
+
+    mock_market_price.return_value = Decimal("100")
+    buy_asset("Other", funded_account["ticker"], Decimal("2"))
+    assert get_balance() == Decimal("825")
+    buy_asset(funded_account["portfolio"], funded_account["ticker"], Decimal("1"))
+    assert get_balance() == Decimal("725")
 
 
 def test_total_balance_can_exceed_one_entry_storage_limit():

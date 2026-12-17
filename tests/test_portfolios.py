@@ -5,27 +5,22 @@ import pytest
 from portfolio_tracker.errors import (
     DuplicatePortfolioError,
     InvalidPortfolioError,
-    NoPortfolioSelectedError,
     PortfolioNotEmptyError,
     PortfolioNotFoundError,
 )
 from portfolio_tracker.services.cash_service import get_balance
 from portfolio_tracker.services.portfolio_service import (
-    clear_selection,
     create_portfolio,
     delete_portfolio,
     get_portfolio,
-    get_selected_name,
-    get_selected_portfolio,
     list_portfolios,
-    select_portfolio,
 )
 from portfolio_tracker.services.trading_service import buy_asset, sell_asset
+from portfolio_tracker.services.valuation_service import get_portfolio_view
 
 
-def test_empty_account_has_no_portfolios_or_selection():
+def test_empty_account_has_no_portfolios():
     assert list_portfolios() == []
-    assert get_selected_name() is None
 
 
 def test_create_trims_text_and_saves_an_empty_portfolio():
@@ -40,7 +35,6 @@ def test_create_trims_text_and_saves_an_empty_portfolio():
     assert [(p.name, p.strategy) for p in list_portfolios()] == [
         ("Tech", "Growth"),
     ]
-    assert get_selected_name() is None
 
 
 @pytest.mark.parametrize(
@@ -55,18 +49,13 @@ def test_portfolio_accepts_valid_text_length_boundaries(name, strategy):
     assert saved.strategy == strategy
 
 
-def test_selection_can_switch_using_normalized_names(funded_account):
+def test_lookups_normalize_each_portfolio_name(funded_account):
     create_portfolio("Other", "Income")
-    selected = select_portfolio("  oThEr  ")
+    other = get_portfolio("  oThEr  ")
+    tech = get_portfolio("  tEcH  ")
 
-    assert selected.name == "Other"
-    assert get_selected_name() == "Other"
-    assert get_selected_portfolio().strategy == "Income"
-
-    select_portfolio("  tEcH  ")
-
-    assert get_selected_name() == "Tech"
-    assert get_selected_portfolio().strategy == "Growth"
+    assert (other.name, other.strategy) == ("Other", "Income")
+    assert (tech.name, tech.strategy) == ("Tech", "Growth")
     assert {p.name for p in list_portfolios()} == {"Tech", "Other"}
     assert get_balance() == Decimal("1000")
 
@@ -93,7 +82,6 @@ def test_duplicate_name_is_rejected_without_changing_state(
     app_snapshot, existing, duplicate,
 ):
     create_portfolio(existing, "Growth")
-    select_portfolio(existing)
     before = app_snapshot()
 
     with pytest.raises(DuplicatePortfolioError):
@@ -128,8 +116,8 @@ def test_invalid_portfolio_details_leave_state_unchanged(
 
 @pytest.mark.parametrize(
     "operation",
-    [get_portfolio, select_portfolio, delete_portfolio],
-    ids=["get", "select", "delete"],
+    [get_portfolio, get_portfolio_view, delete_portfolio],
+    ids=["get", "summary", "delete"],
 )
 def test_unknown_portfolio_leaves_state_unchanged(
     funded_account, app_snapshot, operation,
@@ -144,8 +132,8 @@ def test_unknown_portfolio_leaves_state_unchanged(
 
 @pytest.mark.parametrize(
     "operation",
-    [get_portfolio, select_portfolio, delete_portfolio],
-    ids=["get", "select", "delete"],
+    [get_portfolio, get_portfolio_view, delete_portfolio],
+    ids=["get", "summary", "delete"],
 )
 def test_nontext_portfolio_name_leaves_state_unchanged(
     funded_account, app_snapshot, operation,
@@ -158,15 +146,17 @@ def test_nontext_portfolio_name_leaves_state_unchanged(
     assert app_snapshot() == before
 
 
-def test_reading_without_selection_leaves_state_unchanged(
+def test_deleting_one_portfolio_does_not_redirect_lookups(
     funded_account, app_snapshot,
 ):
-    clear_selection()
+    create_portfolio("Other", "Income")
+    delete_portfolio("Tech")
     before = app_snapshot()
 
-    with pytest.raises(NoPortfolioSelectedError):
-        get_selected_portfolio()
+    with pytest.raises(PortfolioNotFoundError):
+        get_portfolio("Tech")
 
+    assert get_portfolio("Other").strategy == "Income"
     assert app_snapshot() == before
 
 
@@ -174,11 +164,11 @@ def test_cannot_delete_a_portfolio_that_still_holds_shares(
     funded_account, app_snapshot, mock_market_price,
 ):
     buy_asset(
+        funded_account["portfolio"],
         funded_account["ticker"],
         Decimal("1"),
     )
     create_portfolio("Other", "Income")
-    select_portfolio("Other")
     before = app_snapshot()
 
     with pytest.raises(PortfolioNotEmptyError):
@@ -188,7 +178,7 @@ def test_cannot_delete_a_portfolio_that_still_holds_shares(
     assert app_snapshot() == before
 
 
-def test_deleting_selected_empty_portfolio_clears_selection(
+def test_deleting_an_empty_portfolio_preserves_cash_and_assets(
     funded_account, app_snapshot,
 ):
     before = app_snapshot()
@@ -196,7 +186,6 @@ def test_deleting_selected_empty_portfolio_clears_selection(
     after = app_snapshot()
 
     assert list_portfolios() == []
-    assert get_selected_name() is None
     assert get_balance() == Decimal("1000")
     assert after["tables"]["portfolios"] == []
     assert after["tables"]["assets"] == before["tables"]["assets"]
@@ -206,25 +195,22 @@ def test_deleting_selected_empty_portfolio_clears_selection(
     )
 
 
-def test_deleting_another_closed_portfolio_keeps_selected_holdings(
+def test_deleting_another_closed_portfolio_keeps_tech_holdings(
     funded_account, app_snapshot, mock_market_price,
 ):
     ticker = funded_account["ticker"]
     mock_market_price.side_effect = [Decimal("100"), Decimal("50"), Decimal("70")]
 
-    buy_asset(ticker, Decimal("1"))
+    buy_asset(funded_account["portfolio"], ticker, Decimal("1"))
 
     create_portfolio("Other", "Income")
-    select_portfolio("Other")
-    buy_asset(ticker, Decimal("1"))
-    sell_asset(ticker, Decimal("1"))
-    select_portfolio(funded_account["portfolio"])
+    buy_asset("Other", ticker, Decimal("1"))
+    sell_asset("Other", ticker, Decimal("1"))
 
     delete_portfolio("Other")
-    saved = get_selected_portfolio()
+    saved = get_portfolio(funded_account["portfolio"])
 
     assert mock_market_price.call_count == 3
-    assert get_selected_name() == "Tech"
     assert saved.positions[ticker].quantity == Decimal("1")
     assert saved.positions[ticker].average_cost == Decimal("100")
     assert saved.realized_gain == Decimal("0")
@@ -243,8 +229,8 @@ def test_deleting_closed_portfolio_removes_history_but_keeps_cash(
     name = funded_account["portfolio"]
     mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
 
-    buy_asset(ticker, Decimal("2"))
-    sell_asset(ticker, Decimal("2"))
+    buy_asset(name, ticker, Decimal("2"))
+    sell_asset(name, ticker, Decimal("2"))
 
     assert get_portfolio(name).realized_gain == Decimal("100")
     before = app_snapshot()
@@ -254,7 +240,6 @@ def test_deleting_closed_portfolio_removes_history_but_keeps_cash(
 
     assert mock_market_price.call_count == 2
     assert list_portfolios() == []
-    assert get_selected_name() is None
     assert get_balance() == Decimal("1100")
     assert after["tables"]["portfolios"] == []
     assert after["tables"]["trades"] == []
