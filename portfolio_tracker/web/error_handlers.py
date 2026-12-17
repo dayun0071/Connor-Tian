@@ -1,3 +1,4 @@
+from portfolio_tracker.errors import InvalidDepositError
 from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
 from flask import jsonify
@@ -50,3 +51,7 @@ def register_error_handlers(app):
         }))
         response.content_type = "application/json"
         return response
+
+    @app.errorhandler(InvalidDepositError)
+    def handle_invalid_deposit(error):
+        return make_error(str(error), 422)
