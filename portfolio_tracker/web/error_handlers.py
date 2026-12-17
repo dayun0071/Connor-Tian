@@ -1,7 +1,9 @@
 from portfolio_tracker.errors import (
     InvalidDepositError,
     DuplicateAssetError,
-    InvalidAssetError
+    InvalidAssetError,
+    DuplicatePortfolioError,
+    InvalidPortfolioError
 )
 from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
@@ -66,6 +68,14 @@ def register_error_handlers(app):
 
     @app.errorhandler(InvalidAssetError)
     def handle_invalid_asset(error):
+        return make_error(str(error), 422)
+
+    @app.errorhandler(DuplicatePortfolioError)
+    def handle_duplicate_portfolio(error):
+        return make_error(str(error), 409)
+
+    @app.errorhandler(InvalidPortfolioError)
+    def handle_invalid_portfolio(error):
         return make_error(str(error), 422)
 
     @app.errorhandler(Exception)

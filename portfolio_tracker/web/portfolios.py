@@ -1,0 +1,48 @@
+import json
+from decimal import Decimal
+
+from flask import Blueprint, jsonify, request
+from werkzeug.exceptions import UnsupportedMediaType
+
+from portfolio_tracker.services.portfolio_service import (
+    list_portfolios,
+    create_portfolio
+)
+from portfolio_tracker.web.schemas import PortfolioRequest
+
+portfolios_bp = Blueprint(
+    "portfolios", __name__, url_prefix="/portfolios"
+)
+
+
+@portfolios_bp.get("")
+def show_portfolios():
+    portfolios = list_portfolios()
+    result = []
+
+    for portfolio in portfolios:
+        result.append({
+            "name": portfolio.name,
+            "strategy": portfolio.strategy
+        })
+
+    return jsonify({"portfolios": result})
+
+@portfolios_bp.post("")
+def add_portfolio():
+    if not request.is_json:
+        raise UnsupportedMediaType("JSON body required.")
+
+    data = json.loads(request.get_data(), parse_float=Decimal)
+
+    validated = PortfolioRequest.model_validate(data)
+
+    portfolio = create_portfolio(
+        validated.name,
+        validated.strategy
+    )
+
+    return jsonify({
+        "name": portfolio.name,
+        "strategy": portfolio.strategy
+    }), 201
