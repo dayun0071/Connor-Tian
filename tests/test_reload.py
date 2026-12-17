@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest.mock import call
 
 import pytest
 
@@ -39,17 +40,42 @@ def reset_runtime(isolated_database):
 
 
 @pytest.fixture
-def recorded_account(funded_account):
+def recorded_account(funded_account, mock_market_price):
     add_asset("MSFT", "Microsoft")
 
-    buy_asset("AAPL", Decimal("2"), Decimal("100"))
-    buy_asset("AAPL", Decimal("3"), Decimal("150"))
-    sell_asset("AAPL", Decimal("2"), Decimal("160"))
+    # Quotes for the four trades, in execution order.
+    mock_market_price.side_effect = [
+        Decimal("100"),
+        Decimal("150"),
+        Decimal("160"),
+        Decimal("50"),
+    ]
+    buy_asset("AAPL", Decimal("2"))
+    buy_asset("AAPL", Decimal("3"))
+    sell_asset("AAPL", Decimal("2"))
 
     create_portfolio("Other", "Income")
     select_portfolio("Other")
-    buy_asset("MSFT", Decimal("1"), Decimal("50"))
+    buy_asset("MSFT", Decimal("1"))
 
+    assert mock_market_price.call_args_list == [
+        call("AAPL"), call("AAPL"), call("AAPL"), call("MSFT"),
+    ]
+    # Clear both the setup calls and the exhausted price sequence.
+    mock_market_price.reset_mock(side_effect=True)
+    return funded_account
+
+
+@pytest.fixture
+def closed_account(funded_account, mock_market_price):
+    ticker = funded_account["ticker"]
+    mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
+
+    buy_asset(ticker, Decimal("2"))
+    sell_asset(ticker, Decimal("2"))
+
+    assert mock_market_price.call_args_list == [call(ticker), call(ticker)]
+    mock_market_price.reset_mock(side_effect=True)
     return funded_account
 
 
@@ -58,15 +84,8 @@ def test_runtime_reset_rebuilds_saved_assets_portfolios_cash_and_trades(
 ):
     before = app_snapshot()
     reset_runtime()
-    prices = {
-        "AAPL": Decimal("100"),
-        "MSFT": Decimal("200")
-    }
 
-    mock_market_price.side_effect = prices.__getitem__
     assert get_selected_name() is None
-    assert get_current_price("AAPL") == Decimal("100")
-    assert get_current_price("MSFT") == Decimal("200")
     assert get_balance() == Decimal("620")
 
     assert {asset.ticker: asset.name for asset in list_assets()} == {
@@ -106,17 +125,22 @@ def test_runtime_reset_rebuilds_saved_assets_portfolios_cash_and_trades(
         ("BUY", "MSFT", Decimal("1"), Decimal("50"), Decimal("0")),
     ]
 
+    # Rebuilding stored trades should never require a fresh quote.
+    mock_market_price.assert_not_called()
+
+    # Use prices distinct from every previous execution price.
+    prices = {"AAPL": Decimal("175"), "MSFT": Decimal("200")}
+    mock_market_price.side_effect = prices.__getitem__
+    assert get_current_price("AAPL") == Decimal("175")
+    assert get_current_price("MSFT") == Decimal("200")
+    assert mock_market_price.call_args_list == [call("AAPL"), call("MSFT")]
     assert app_snapshot()["tables"] == before["tables"]
 
 
 def test_fully_sold_history_and_realized_gain_survive_runtime_reset(
-    funded_account, reset_runtime, app_snapshot,
+    closed_account, reset_runtime, app_snapshot, mock_market_price,
 ):
-    ticker = funded_account["ticker"]
-    name = funded_account["portfolio"]
-
-    buy_asset(ticker, Decimal("2"), Decimal("100"))
-    sell_asset(ticker, Decimal("2"), Decimal("150"))
+    name = closed_account["portfolio"]
     before = app_snapshot()
 
     reset_runtime()
@@ -134,17 +158,16 @@ def test_fully_sold_history_and_realized_gain_survive_runtime_reset(
         ("SELL", Decimal("2"), Decimal("150"), Decimal("100")),
     ]
 
+    mock_market_price.assert_not_called()
     assert app_snapshot()["tables"] == before["tables"]
 
 
 def test_deleted_portfolio_stays_deleted_after_runtime_reset(
-    funded_account, reset_runtime, app_snapshot,
+    closed_account, reset_runtime, app_snapshot, mock_market_price,
 ):
-    ticker = funded_account["ticker"]
-    name = funded_account["portfolio"]
+    ticker = closed_account["ticker"]
+    name = closed_account["portfolio"]
 
-    buy_asset(ticker, Decimal("2"), Decimal("100"))
-    sell_asset(ticker, Decimal("2"), Decimal("150"))
     delete_portfolio(name)
     before = app_snapshot()
 
@@ -158,6 +181,7 @@ def test_deleted_portfolio_stays_deleted_after_runtime_reset(
     assert get_asset(ticker).name == "Apple"
     assert get_balance() == Decimal("1100")
 
+    mock_market_price.assert_not_called()
     after = app_snapshot()
 
     assert after["tables"]["trades"] == []
@@ -166,7 +190,7 @@ def test_deleted_portfolio_stays_deleted_after_runtime_reset(
 
 
 def test_creating_tables_again_preserves_existing_data_and_runtime_state(
-    recorded_account, isolated_database, app_snapshot,
+    recorded_account, isolated_database, app_snapshot, mock_market_price,
 ):
     before = app_snapshot()
 
@@ -174,3 +198,4 @@ def test_creating_tables_again_preserves_existing_data_and_runtime_state(
 
     assert app_snapshot() == before
     assert get_balance() == Decimal("620")
+    mock_market_price.assert_not_called()

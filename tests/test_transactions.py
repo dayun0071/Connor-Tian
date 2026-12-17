@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest.mock import call
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,7 +18,6 @@ from portfolio_tracker.services.portfolio_service import (
     get_selected_name,
     list_portfolios,
 )
-from portfolio_tracker.services.price_service import set_current_price
 from portfolio_tracker.services.trading_service import buy_asset, sell_asset
 from portfolio_tracker.storage.asset_store import AssetStore
 from portfolio_tracker.storage.cash_store import CashStore
@@ -41,10 +41,14 @@ def fail_after_write(patch, store_class, method_name):
 
 
 @pytest.fixture
-def trading_account(funded_account):
+def trading_account(funded_account, mock_market_price):
     ticker = funded_account["ticker"]
-    buy_asset(ticker, Decimal("2"), Decimal("100"))
-    set_current_price(ticker, Decimal("120"))
+    mock_market_price.return_value = Decimal("100")
+    buy_asset(ticker, Decimal("2"))
+
+    # Count quotes for the failed trade and retry separately from setup.
+    mock_market_price.assert_called_once_with(ticker)
+    mock_market_price.reset_mock()
     return funded_account
 
 
@@ -65,10 +69,11 @@ def trading_account(funded_account):
     ids=["buy", "sell"],
 )
 def test_trade_failure_rolls_back_all_changes_and_allows_retry(
-    trading_account, app_snapshot, monkeypatch,
+    trading_account, app_snapshot, monkeypatch, mock_market_price,
     store_class, method_name, operation, quantity, average, cash, gain,
 ):
     ticker = trading_account["ticker"]
+    mock_market_price.return_value = Decimal("130")
     before = app_snapshot()
 
     with monkeypatch.context() as patch:
@@ -77,13 +82,16 @@ def test_trade_failure_rolls_back_all_changes_and_allows_retry(
         )
 
         with pytest.raises(DatabaseError) as error:
-            operation(ticker, Decimal("1"), Decimal("130"))
+            operation(ticker, Decimal("1"))
 
     assert reached == [True]
     assert error.value.__cause__ is failure
+    mock_market_price.assert_called_once_with(ticker)
     assert app_snapshot() == before
 
-    operation(ticker, Decimal("1"), Decimal("130"))
+    # The failing database patch is gone. Retry at the same quoted price.
+    operation(ticker, Decimal("1"))
+    assert mock_market_price.call_args_list == [call(ticker), call(ticker)]
     saved = get_portfolio(trading_account["portfolio"])
 
     assert saved.positions[ticker].quantity == Decimal(quantity)
@@ -91,6 +99,7 @@ def test_trade_failure_rolls_back_all_changes_and_allows_retry(
     assert saved.realized_gain == Decimal(gain)
     assert get_balance() == Decimal(cash)
     assert len(saved.trades) == 2
+    assert saved.trades[-1].price == Decimal("130")
     assert len(app_snapshot()["tables"]["cash_entries"]) == 3
 
 
@@ -165,13 +174,18 @@ def test_failed_portfolio_creation_is_rolled_back_and_can_be_retried(
 
 
 def test_failed_deletion_restores_portfolio_history_cash_and_selection(
-    funded_account, app_snapshot, monkeypatch,
+    funded_account, app_snapshot, monkeypatch, mock_market_price,
 ):
     ticker = funded_account["ticker"]
     name = funded_account["portfolio"]
 
-    buy_asset(ticker, Decimal("2"), Decimal("100"))
-    sell_asset(ticker, Decimal("2"), Decimal("150"))
+    mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
+    buy_asset(ticker, Decimal("2"))
+    sell_asset(ticker, Decimal("2"))
+    assert mock_market_price.call_args_list == [call(ticker), call(ticker)]
+
+    # Neither deleting the closed portfolio nor retrying needs a new quote.
+    mock_market_price.reset_mock(side_effect=True)
     before = app_snapshot()
 
     with monkeypatch.context() as patch:
@@ -184,11 +198,13 @@ def test_failed_deletion_restores_portfolio_history_cash_and_selection(
 
     assert reached == [True]
     assert error.value.__cause__ is failure
+    mock_market_price.assert_not_called()
     assert app_snapshot() == before
     assert get_portfolio(name).realized_gain == Decimal("100")
 
     delete_portfolio(name)
 
+    mock_market_price.assert_not_called()
     assert list_portfolios() == []
     assert get_selected_name() is None
     assert get_balance() == Decimal("1100")

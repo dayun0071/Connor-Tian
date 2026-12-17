@@ -171,12 +171,11 @@ def test_reading_without_selection_leaves_state_unchanged(
 
 
 def test_cannot_delete_a_portfolio_that_still_holds_shares(
-    funded_account, app_snapshot,
+    funded_account, app_snapshot, mock_market_price,
 ):
     buy_asset(
         funded_account["ticker"],
         Decimal("1"),
-        Decimal("100"),
     )
     create_portfolio("Other", "Income")
     select_portfolio("Other")
@@ -185,6 +184,7 @@ def test_cannot_delete_a_portfolio_that_still_holds_shares(
     with pytest.raises(PortfolioNotEmptyError):
         delete_portfolio("  tEcH  ")
 
+    mock_market_price.assert_called_once_with(funded_account["ticker"])
     assert app_snapshot() == before
 
 
@@ -207,20 +207,23 @@ def test_deleting_selected_empty_portfolio_clears_selection(
 
 
 def test_deleting_another_closed_portfolio_keeps_selected_holdings(
-    funded_account, app_snapshot,
+    funded_account, app_snapshot, mock_market_price,
 ):
     ticker = funded_account["ticker"]
-    buy_asset(ticker, Decimal("1"), Decimal("100"))
+    mock_market_price.side_effect = [Decimal("100"), Decimal("50"), Decimal("70")]
+
+    buy_asset(ticker, Decimal("1"))
 
     create_portfolio("Other", "Income")
     select_portfolio("Other")
-    buy_asset(ticker, Decimal("1"), Decimal("50"))
-    sell_asset(ticker, Decimal("1"), Decimal("70"))
+    buy_asset(ticker, Decimal("1"))
+    sell_asset(ticker, Decimal("1"))
     select_portfolio(funded_account["portfolio"])
 
     delete_portfolio("Other")
     saved = get_selected_portfolio()
 
+    assert mock_market_price.call_count == 3
     assert get_selected_name() == "Tech"
     assert saved.positions[ticker].quantity == Decimal("1")
     assert saved.positions[ticker].average_cost == Decimal("100")
@@ -234,13 +237,14 @@ def test_deleting_another_closed_portfolio_keeps_selected_holdings(
 
 
 def test_deleting_closed_portfolio_removes_history_but_keeps_cash(
-    funded_account, app_snapshot,
+    funded_account, app_snapshot, mock_market_price,
 ):
     ticker = funded_account["ticker"]
     name = funded_account["portfolio"]
+    mock_market_price.side_effect = [Decimal("100"), Decimal("150")]
 
-    buy_asset(ticker, Decimal("2"), Decimal("100"))
-    sell_asset(ticker, Decimal("2"), Decimal("150"))
+    buy_asset(ticker, Decimal("2"))
+    sell_asset(ticker, Decimal("2"))
 
     assert get_portfolio(name).realized_gain == Decimal("100")
     before = app_snapshot()
@@ -248,6 +252,7 @@ def test_deleting_closed_portfolio_removes_history_but_keeps_cash(
     delete_portfolio(name)
     after = app_snapshot()
 
+    assert mock_market_price.call_count == 2
     assert list_portfolios() == []
     assert get_selected_name() is None
     assert get_balance() == Decimal("1100")

@@ -1,12 +1,16 @@
 from decimal import Decimal, DecimalException
 
-from ..errors import ValuationError
+from ..errors import PriceUnavailableError, ValuationError
 from .portfolio_service import get_selected_portfolio
 from .price_service import get_current_price
 
 
 def _position_view(position):
-    price = get_current_price(position.ticker)
+    try:
+        price = get_current_price(position.ticker)
+    except PriceUnavailableError:
+        # Keep this holding visible even when its quote is unavailable.
+        price = None
 
     if price is None:
         market_value = None

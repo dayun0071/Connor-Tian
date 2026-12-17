@@ -15,7 +15,7 @@ from .cash_service import balance_units
 from .money import from_units, to_units
 from .portfolio_rebuild import rebuild_portfolio
 from .portfolio_service import get_selected_metadata
-
+from portfolio_tracker.services import price_service
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ _MIN_UNITS = -(2 ** 63)
 _MAX_UNITS = 2 ** 63 - 1
 
 
-def _trade_values(side, quantity, price):
+def _validate_quantity(quantity):
     if not isinstance(quantity, Decimal) or not quantity.is_finite():
         raise InvalidQuantityError(
             "Quantity must be a finite number."
@@ -40,6 +40,9 @@ def _trade_values(side, quantity, price):
         )
 
     count = int(quantity)
+    return count
+
+def _trade_values(side, count, price):
 
     try:
         price_units = to_units(price)
@@ -63,7 +66,7 @@ def _trade_values(side, quantity, price):
     return count, price_units, change
 
 
-def _execute_trade(side, ticker, quantity, price):
+def _execute_trade(side, ticker, quantity):
     with transaction() as work:
         metadata = get_selected_metadata(work)
 
@@ -81,23 +84,13 @@ def _execute_trade(side, ticker, quantity, price):
             )
 
         ticker = asset.ticker
-
-        count, price_units, cash_change = _trade_values(
-            side,
-            quantity,
-            price,
-        )
+        count = _validate_quantity(quantity)
 
         rows = work.trades.list_for_portfolio(
             metadata["id"]
         )
         portfolio = rebuild_portfolio(metadata, rows)
         cash = balance_units(work)
-
-        if side == "BUY" and -cash_change > cash:
-            raise InsufficientFundsError(
-                "Not enough cash for this purchase."
-            )
 
         if side == "SELL":
             position = portfolio.positions.get(ticker)
@@ -106,6 +99,18 @@ def _execute_trade(side, ticker, quantity, price):
                 raise InsufficientSharesError(
                     "Not enough shares in the selected portfolio."
                 )
+
+        price = price_service.fetch_market_price(ticker)
+        count, price_units, cash_change = _trade_values(
+            side,
+            count,
+            price,
+        )
+
+        if side == "BUY" and -cash_change > cash:
+            raise InsufficientFundsError(
+                "Not enough cash for this purchase."
+            )
 
         record = work.trades.add(
             portfolio_id=metadata["id"],
@@ -137,17 +142,17 @@ def _execute_trade(side, ticker, quantity, price):
     return updated, ticker
 
 
-def buy_asset(ticker, quantity, price):
+def buy_asset(ticker, quantity):
     portfolio, ticker = _execute_trade(
-        "BUY", ticker, quantity, price
+        "BUY", ticker, quantity
     )
 
     return portfolio.positions[ticker]
 
 
-def sell_asset(ticker, quantity, price):
+def sell_asset(ticker, quantity):
     portfolio, ticker = _execute_trade(
-        "SELL", ticker, quantity, price
+        "SELL", ticker, quantity
     )
 
     return (

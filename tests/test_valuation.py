@@ -2,7 +2,11 @@ from decimal import Decimal, Overflow, localcontext
 
 import pytest
 
-from portfolio_tracker.errors import NoPortfolioSelectedError, ValuationError
+from portfolio_tracker.errors import (
+    NoPortfolioSelectedError,
+    PriceUnavailableError,
+    ValuationError,
+)
 from portfolio_tracker.services import valuation_service
 from portfolio_tracker.services.asset_service import add_asset
 from portfolio_tracker.services.portfolio_service import (
@@ -14,19 +18,31 @@ from portfolio_tracker.services.trading_service import buy_asset, sell_asset
 
 
 @pytest.fixture
-def quotes(monkeypatch):
+def quotes(mock_market_price):
     prices = {}
-    monkeypatch.setattr(
-        valuation_service, "get_current_price", prices.get,
-    )
+
+    def lookup(ticker):
+        if ticker not in prices:
+            raise PriceUnavailableError("No quote available.")
+        return prices[ticker]
+
+    mock_market_price.side_effect = lookup
     return prices
 
 
 @pytest.fixture
 def quoted_holdings(funded_account, quotes):
     add_asset("MSFT", "Microsoft")
-    buy_asset("AAPL", Decimal("2"), Decimal("100"))
-    buy_asset("MSFT", Decimal("3"), Decimal("50"))
+
+    # The first quotes set the cost of the two purchases.
+    quotes.update({
+        "AAPL": Decimal("100"),
+        "MSFT": Decimal("50"),
+    })
+    buy_asset("AAPL", Decimal("2"))
+    buy_asset("MSFT", Decimal("3"))
+
+    # Later quotes change the valuation without changing the cost.
     quotes.update({
         "AAPL": Decimal("120"),
         "MSFT": Decimal("40"),
@@ -69,24 +85,30 @@ def test_valuation_calculates_each_position_and_totals_without_changes(
 
 
 def test_missing_price_is_unknown_and_totals_include_only_known_values(
-    quoted_holdings, quotes,
+    quoted_holdings, quotes, app_snapshot,
 ):
     del quotes["MSFT"]
+    before = app_snapshot()
     view = valuation_service.get_selected_portfolio_view()
     rows = {row["ticker"]: row for row in view["positions"]}
 
+    assert rows["AAPL"]["market_value"] == Decimal("240")
+    assert rows["MSFT"]["quantity"] == Decimal("3")
+    assert rows["MSFT"]["average_cost"] == Decimal("50")
     assert rows["MSFT"]["current_price"] is None
     assert rows["MSFT"]["market_value"] is None
     assert rows["MSFT"]["unrealized_gain"] is None
     assert view["missing_prices"] == ["MSFT"]
     assert view["market_value"] == Decimal("240")
     assert view["unrealized_gain"] == Decimal("40")
+    assert app_snapshot() == before
 
 
 def test_all_missing_prices_produce_zero_known_subtotals(
-    quoted_holdings, quotes,
+    quoted_holdings, quotes, app_snapshot,
 ):
     quotes.clear()
+    before = app_snapshot()
     view = valuation_service.get_selected_portfolio_view()
 
     assert len(view["positions"]) == 2
@@ -98,6 +120,8 @@ def test_all_missing_prices_produce_zero_known_subtotals(
         assert row["current_price"] is None
         assert row["market_value"] is None
         assert row["unrealized_gain"] is None
+
+    assert app_snapshot() == before
 
 
 def test_zero_price_is_a_known_price_with_a_full_unrealized_loss(
@@ -119,7 +143,7 @@ def test_zero_price_is_a_known_price_with_a_full_unrealized_loss(
 
 
 def test_empty_portfolio_has_zero_totals_and_no_missing_prices(
-    funded_account, quotes,
+    funded_account, mock_market_price,
 ):
     assert valuation_service.get_selected_portfolio_view() == {
         "name": "Tech",
@@ -130,12 +154,16 @@ def test_empty_portfolio_has_zero_totals_and_no_missing_prices(
         "realized_gain": Decimal("0"),
         "missing_prices": [],
     }
+    mock_market_price.assert_not_called()
 
 
 def test_partial_sale_keeps_realized_and_unrealized_gains_separate(
-    quoted_holdings,
+    quoted_holdings, quotes,
 ):
-    sell_asset("AAPL", Decimal("1"), Decimal("130"))
+    quotes["AAPL"] = Decimal("130")
+    sell_asset("AAPL", Decimal("1"))
+
+    quotes["AAPL"] = Decimal("120")
     view = valuation_service.get_selected_portfolio_view()
 
     assert view["market_value"] == Decimal("240")
@@ -145,12 +173,18 @@ def test_partial_sale_keeps_realized_and_unrealized_gains_separate(
 
 
 def test_closed_position_keeps_realized_gain_without_needing_a_quote(
-    funded_account, quotes,
+    funded_account, quotes, mock_market_price,
 ):
-    buy_asset("AAPL", Decimal("2"), Decimal("100"))
-    sell_asset("AAPL", Decimal("2"), Decimal("150"))
+    quotes["AAPL"] = Decimal("100")
+    buy_asset("AAPL", Decimal("2"))
+    quotes["AAPL"] = Decimal("150")
+    sell_asset("AAPL", Decimal("2"))
+
+    quotes.clear()
+    mock_market_price.reset_mock()
     view = valuation_service.get_selected_portfolio_view()
 
+    mock_market_price.assert_not_called()
     assert view["positions"] == []
     assert view["market_value"] == Decimal("0")
     assert view["unrealized_gain"] == Decimal("0")
@@ -158,12 +192,16 @@ def test_closed_position_keeps_realized_gain_without_needing_a_quote(
     assert view["missing_prices"] == []
 
 
-def test_valuation_uses_only_the_selected_portfolio(quoted_holdings):
-    sell_asset("AAPL", Decimal("1"), Decimal("130"))
+def test_valuation_uses_only_the_selected_portfolio(quoted_holdings, quotes):
+    quotes["AAPL"] = Decimal("130")
+    sell_asset("AAPL", Decimal("1"))
 
     create_portfolio("Other", "Income")
     select_portfolio("Other")
-    buy_asset("AAPL", Decimal("1"), Decimal("80"))
+    quotes["AAPL"] = Decimal("80")
+    buy_asset("AAPL", Decimal("1"))
+
+    quotes["AAPL"] = Decimal("120")
     other = valuation_service.get_selected_portfolio_view()
 
     assert [row["ticker"] for row in other["positions"]] == ["AAPL"]
@@ -197,7 +235,7 @@ def test_changing_quotes_updates_valuation_without_changing_saved_state(
 
 
 def test_valuation_without_selection_leaves_state_unchanged(
-    funded_account, quotes, app_snapshot,
+    funded_account, mock_market_price, app_snapshot,
 ):
     clear_selection()
     before = app_snapshot()
@@ -205,6 +243,7 @@ def test_valuation_without_selection_leaves_state_unchanged(
     with pytest.raises(NoPortfolioSelectedError):
         valuation_service.get_selected_portfolio_view()
 
+    mock_market_price.assert_not_called()
     assert app_snapshot() == before
 
 
