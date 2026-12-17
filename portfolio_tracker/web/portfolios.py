@@ -1,8 +1,8 @@
 import json
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, jsonify, request
-from werkzeug.exceptions import UnsupportedMediaType
+from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 from portfolio_tracker.services.portfolio_service import (
     list_portfolios,
@@ -15,6 +15,11 @@ from portfolio_tracker.web.schemas import PortfolioRequest
 portfolios_bp = Blueprint(
     "portfolios", __name__, url_prefix="/portfolios"
 )
+
+
+def _reject_constant(value):
+    # Reject bare NaN and infinities even in fields the model ignores.
+    raise BadRequest("Invalid JSON body.")
 
 
 @portfolios_bp.get("")
@@ -36,7 +41,15 @@ def add_portfolio():
     if not request.is_json:
         raise UnsupportedMediaType("JSON body required.")
 
-    data = json.loads(request.get_data(), parse_float=Decimal)
+    try:
+        data = json.loads(
+            request.get_data(),
+            parse_float=Decimal,
+            parse_int=Decimal,
+            parse_constant=_reject_constant,
+        )
+    except (InvalidOperation, RecursionError) as error:
+        raise BadRequest("Invalid JSON body.") from error
 
     validated = PortfolioRequest.model_validate(data)
 
