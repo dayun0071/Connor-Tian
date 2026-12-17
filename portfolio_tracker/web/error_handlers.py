@@ -9,6 +9,7 @@ from portfolio_tracker.errors import (
     DuplicateAssetError,
     DuplicatePortfolioError,
     InsufficientFundsError,
+    InsufficientSharesError,
     InvalidAssetError,
     InvalidDepositError,
     InvalidPortfolioError,
@@ -70,6 +71,7 @@ def register_error_handlers(app):
     @app.errorhandler(DuplicatePortfolioError)
     @app.errorhandler(PortfolioNotEmptyError)
     @app.errorhandler(InsufficientFundsError)
+    @app.errorhandler(InsufficientSharesError)
     def handle_conflict(error):
         return make_error(str(error), 409)
 
