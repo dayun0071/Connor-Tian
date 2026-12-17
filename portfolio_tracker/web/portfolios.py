@@ -6,7 +6,8 @@ from werkzeug.exceptions import UnsupportedMediaType
 
 from portfolio_tracker.services.portfolio_service import (
     list_portfolios,
-    create_portfolio
+    create_portfolio,
+    delete_portfolio
 )
 from portfolio_tracker.web.schemas import PortfolioRequest
 
@@ -46,3 +47,11 @@ def add_portfolio():
         "name": portfolio.name,
         "strategy": portfolio.strategy
     }), 201
+
+@portfolios_bp.delete("/<path:name>")
+def remove_portfolio(name):
+    delete_portfolio(name)
+
+    return jsonify({
+        "message": "Portfolio deleted successfully."
+    }), 200
