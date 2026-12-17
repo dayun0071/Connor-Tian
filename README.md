@@ -1,37 +1,35 @@
-# Portfolio Tracker — Assignment 2
+# Portfolio Tracker — Assignment 3
 
-A command-line portfolio tracker with MySQL persistence, SQLAlchemy models, and pytest tests.
+This Flask API tracks investments across named portfolios. All portfolios share one cash balance. Each portfolio has its own holdings, average costs and realized gains. The URL identifies the portfolio for each request. Alpha Vantage supplies the market prices for trades and valuations.
 
-The database stores assets, portfolio details, trades, and cash entries. Holdings, average costs, realized gains, and cash balances are calculated from these records.
+## Set up the project
 
-Current market prices and the selected portfolio are kept in memory. After restarting the application, select a portfolio again and re-enter its current prices.
-
-## Requirements
-
-The development environment uses:
-
-- Python 3.13.17 on Windows.
-- MySQL Server 8.0.43 with InnoDB.
-- SQLAlchemy, PyMySQL, python-dotenv, and pytest, installed from `requirements.txt`.
-
-MySQL Workbench is optional. The commands below use PowerShell and the MySQL command-line client.
-
-## Set up a new checkout
+These instructions use PowerShell on Windows, Python 3.13 and MySQL 8.0 with InnoDB. For a fresh checkout, run the following commands. If you already have the project, open its root folder on the `assignment3` branch and use your existing virtual environment.
 
 ```powershell
-git clone --branch assignment2 https://github.com/dayun0071/Connor-Tian.git
-cd Connor-Tian
+git clone --branch assignment3 https://github.com/dayun0071/Connor-Tian.git
+Set-Location Connor-Tian
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Run the remaining PowerShell commands from this project folder.
+The requirements include Flask, Pydantic, Requests, SQLAlchemy, PyMySQL, python-dotenv and pytest. You can run the offline tests as soon as the dependencies are installed.
+
+## Run the tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Each test starts with an isolated SQLite database in memory. The API tests use Flask's test client. The test suite mocks market prices or HTTP responses and blocks real HTTP requests. It runs without a Flask server, MySQL, a local `.env` file or an Alpha Vantage key.
+
+The suite covers successful operations, rejected requests, unchanged state after refusals, transaction rollback, missing quotes and error logs.
 
 ## Create the database and application account
 
-Install and configure MySQL Server, and keep it running.
+Start MySQL Server. If you already have the Assignment 2 database and application account, reuse them and skip the creation commands. Use a separate development database if you want to try the examples with an empty account.
 
-The development server uses port `3307`. If your server uses another port, use that port in both the connection command and `.env`.
+The MySQL example uses port `3307`. If your server uses another port, use that port in both the connection command and `.env`.
 
 Connect with a MySQL administrator account:
 
@@ -62,15 +60,15 @@ Exit the MySQL client:
 exit
 ```
 
-## Configure the application
+## Configure the API
 
-On a fresh checkout, copy the example settings file:
+On a new checkout, copy `.env.example` to `.env` in the project root. Skip this command if you already have a local `.env`.
 
 ```powershell
 Copy-Item -LiteralPath .env.example -Destination .env
 ```
 
-Edit `.env` to match your database account:
+Use your MySQL application account and your own Alpha Vantage key. Keep real credentials in the ignored `.env` file. Commit only placeholders in `.env.example`.
 
 ```dotenv
 DB_HOST=127.0.0.1
@@ -78,159 +76,94 @@ DB_PORT=3307
 DB_USER=portfolio_app
 DB_PASSWORD='REPLACE_WITH_YOUR_PASSWORD'
 DB_NAME=portfolioa2
+ALPHA_VANTAGE_API_KEY='REPLACE_WITH_YOUR_API_KEY'
 ```
 
-Use the application account's password, rather than the administrator password.
+## Start the server
 
-The real `.env` file is ignored by Git. `.env.example` contains placeholders and is committed.
-
-## Run the application
+From the project root, run the web entry point and leave the terminal open.
 
 ```powershell
-.\.venv\Scripts\python.exe -m portfolio_tracker.main
+.\.venv\Scripts\python.exe -m portfolio_tracker.web.main
 ```
 
-The database and account must already exist. The application creates missing tables at startup. It does not migrate the structure of existing tables.
+The server creates missing tables in the configured database at startup. If initialization fails, it prints a message and exits. Check the MySQL service, the database name, the port and the application account. Details are in `portfolio_tracker.log`.
 
-Database connection or initialization failures produce a readable message and an error exit status. Details are recorded in `portfolio_tracker.log`.
-
-## Menu
-
-| Option | Action |
-|---|---|
-| 0 | Quit |
-| 1 | View assets and current prices |
-| 2 | Add an asset |
-| 3 | Set a current price |
-| 4 | Create a portfolio |
-| 5 | List portfolios |
-| 6 | Select a portfolio |
-| 7 | Deposit cash |
-| 8 | View shared cash |
-| 9 | Buy shares |
-| 10 | Sell shares |
-| 11 | View the selected portfolio |
-| 12 | Delete a portfolio with no remaining shares |
-
-Creating a portfolio does not select it automatically. Select one before trading.
-
-All portfolios share one cash balance. Each portfolio has separate holdings, average costs, trade history, and realized gains.
-
-## Application structure
-
-| Area | Responsibility |
-|---|---|
-| Entry point | Logging, database initialization, application startup and shutdown |
-| CLI | Input conversion, menu handling, output, and expected error messages |
-| Domain objects | Assets, portfolios, positions, and trades |
-| Services | Business rules, calculations, and operation boundaries |
-| Storage | SQLAlchemy models, database configuration, repositories, and transactions |
-| Money conversion | Exact conversion between Decimal amounts and integer storage units |
-| Portfolio rebuilding | Reconstruct holdings and realized gains from ordered trades |
-| Tests | Isolated service tests, controlled quotes, refusal checks, and rollback checks |
-
-A business operation uses one transaction. Storage methods do not independently commit. If an operation fails, its pending changes are rolled back.
-
-## Data design
-
-There are four tables:
-
-- `assets`: asset ticker and name.
-- `portfolios`: portfolio name and strategy.
-- `trades`: portfolio, asset, side, quantity, execution price, and timestamp.
-- `cash_entries`: deposit and trading cash movements.
-
-Every table has a surrogate integer primary key.
-
-Balances, holdings, average costs, and gains are derived from stored facts rather than stored as additional totals.
-
-## Design decisions
-
-### 1. Current prices remain in memory
-
-Manually entered current prices are separate from execution prices.
-
-Current prices must be finite, nonnegative Decimal values. They are not restricted to four decimal places because they are not stored in the database.
-
-This keeps the temporary manual price source separate from durable trading history. The trade-off is that prices must be entered again after restarting.
-
-### 2. Exact storage units and whole shares
-
-Trade quantities are positive whole shares stored as integers. Fractional quantities are rejected.
-
-Deposits, execution prices, and cash entries use integer units representing `0.0001`. For example, `12.3456` is stored as `123456` units.
-
-Amounts requiring more than four decimal places are rejected instead of silently rounded. Extra trailing zeros are accepted.
-
-Buying 3 shares at `33.3333` costs exactly `99.9999`.
-
-Individual stored quantities and monetary entries must fit their supported integer ranges. The shared balance is summed using Python integers and may exceed the range of one cash entry.
-
-Average costs and realized gains use a separate Decimal context with 28 significant digits and half-even rounding. Valuations use the active Decimal context, normally 28 significant digits. Display values are not forced to two decimal places.
-
-This preserves exact cash movements while allowing derived averages that cannot always be represented with four decimal places.
-
-### 3. Database constraints support service validation
-
-The database enforces:
-
-- Primary keys and required fields.
-- Unique stored asset tickers and portfolio names.
-- Foreign keys between related records.
-- Valid trade sides, positive quantities, and permitted execution-price signs.
-- Valid cash-entry kinds and amount signs.
-- At most one cash entry linked to a particular trade.
-
-Services normalize tickers and match portfolio names using `casefold()`. The database's binary uniqueness constraint does not perform that Python normalization.
-
-Services also enforce sufficient cash, sufficient shares, and the rule that a portfolio must have no remaining holdings before deletion.
-
-Database constraints protect stored record integrity. Service checks provide understandable business errors and enforce rules involving multiple records.
-
-## Rules carried over from Assignment 1
-
-- Tickers ignore surrounding whitespace and are stored in uppercase.
-- Portfolio-name matching ignores surrounding whitespace and case while preserving display spelling.
-- Buys use quantity-weighted average cost.
-- Selling leaves the remaining position's average cost unchanged.
-- Selling the final share removes the position but retains its history and realized gains.
-- Buying again after a full exit starts a new position with a new average cost.
-- Missing current prices are unknown, not zero. Reports mark incomplete valuations and show known-price subtotals.
-- Zero is a valid current price and sell price.
-- Expected refusals are shown to the user and logged. Unexpected failures are logged with diagnostic details.
-
-Deleting a portfolio removes its trades and realized gains. Its cash entries remain, with their deleted-trade links cleared, so shared cash does not change.
-
-## Run the tests
-
-From the project folder:
+Open [the balance endpoint](http://127.0.0.1:5000/account/balance) in a browser, or use a second PowerShell terminal.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+curl.exe -i http://127.0.0.1:5000/account/balance
 ```
 
-With the virtual environment activated, the equivalent command is:
+A new account returns HTTP 200 with `{"balance":"0.0000"}`. An existing account returns its saved balance. The root path `/` has no page and returns a JSON 404. Press Ctrl+C in the server terminal to stop Flask.
 
-```powershell
-python -m pytest -q
+## API reference
+
+Base URL: `http://127.0.0.1:5000`. For POST requests, use `Content-Type: application/json`. In Postman, choose **Body → raw → JSON**. Send money and share quantities as strings. For example, use `"2"` for two shares. The server obtains the price.
+
+Replace `{name}` with the portfolio name, such as `Tech`. URL-encode spaces as `%20`.
+
+| Method | Path | Example JSON body | Success |
+| --- | --- | --- | --- |
+| GET | `/account/balance` | — | 200 · Shared cash balance |
+| POST | `/account/deposits` | `{"amount":"1000.00"}` | 201 · Updated balance |
+| GET | `/assets` | — | 200 · List under `assets` |
+| POST | `/assets` | `{"ticker":"IBM","name":"IBM"}` | 201 · Ticker and name |
+| GET | `/portfolios` | — | 200 · List under `portfolios` |
+| POST | `/portfolios` | `{"name":"Tech","strategy":"Growth"}` | 201 · Name and strategy |
+| POST | `/portfolios/{name}/purchases` | `{"ticker":"IBM","quantity":"2"}` | 201 · Ticker, total quantity and average cost |
+| POST | `/portfolios/{name}/sales` | `{"ticker":"IBM","quantity":"1"}` | 201 · Sale price, shares sold and remaining, gain on this sale and total realized gain |
+| GET | `/portfolios/{name}/summary` | — | 200 · Positions, totals and `missing_prices` |
+| DELETE | `/portfolios/{name}` | — | 200 · Confirmation if no shares remain |
+
+### Try a trade
+
+On an empty development database, use the example bodies to deposit funds, add IBM and create Tech. Buy two shares if the cash covers the current quote. Sell one share, then request `GET /portfolios/Tech/summary` and `GET /account/balance`. These requests use actual supplier quotes and the trades change the saved account. A successful sequence leaves one IBM share in Tech. Sell the last share before deleting the portfolio.
+
+### Trading and valuation rules
+
+- Deposits must be positive. Trades require positive whole shares. Stored cash movements and execution prices use integer units of 0.0001. Amounts that would require rounding are refused.
+- A purchase updates the quantity-weighted average cost. A sale keeps the average cost of the remaining shares. The realized gain is the sale price minus average cost, multiplied by shares sold.
+- Selling the last share removes the holding. Deleting an empty portfolio removes its trades and realized gains while preserving the shared cash balance.
+- The price service requests `GLOBAL_QUOTE` with a 10-second timeout. A failed quote stops a trade with HTTP 503 and leaves the account unchanged.
+- A summary still returns HTTP 200 when a quote is missing. The affected position has `null` for current price, market value and unrealized gain. The `missing_prices` list identifies the tickers excluded from market value and unrealized gain totals. Realized gains come from recorded sales.
+
+## Errors and logs
+
+A POST to `/account/deposits` with `{}` returns HTTP 422.
+
+```json
+{
+  "error": {
+    "message": "Invalid request data.",
+    "details": [{"field": "amount", "message": "Field required"}]
+  }
+}
 ```
 
-MySQL does not need to be running for these tests. They use isolated SQLite databases in memory.
+| Status | Meaning |
+| --- | --- |
+| 400 | Malformed JSON |
+| 404 | Unknown URL, asset or portfolio |
+| 405 | Method not allowed for this URL |
+| 409 | Duplicate, insufficient cash or shares, or a portfolio still holding shares |
+| 415 | A POST request needs a JSON content type |
+| 422 | Invalid fields or values outside the supported range |
+| 500 | Unexpected server error |
+| 503 | Market price unavailable or unusable for a trade |
 
-The current suite contains 153 tests covering assets, cash, buying, selling, portfolio management, prices, valuations, transaction rollback, and storage reinitialization.
+The server records refused requests with the method, path and status in `portfolio_tracker.log`. It logs the reason for failed quotes and the traceback for unexpected exceptions. Clients receive a general message for unexpected errors. Debug mode is off.
 
-Storage reinitialization tests retain the same in-memory database. They are separate from manually exiting and restarting the MySQL-backed application.
+## Project structure
 
-## How the tests work
-Each test starts with a new, empty SQLite database in memory. The test fixture creates the tables and connects the services to this database. This means the tests do not use my real MySQL database.
+| Location | Responsibility |
+| --- | --- |
+| `portfolio_tracker/web/main.py` | Configure logging, initialize the database and start Flask |
+| `portfolio_tracker/web/app.py` | Create the app and register blueprints and error handlers |
+| `portfolio_tracker/web/` | Handle HTTP requests, validate inputs with Pydantic and return JSON |
+| `portfolio_tracker/services/` | Apply business rules, fetch quotes and calculate holdings and gains |
+| `portfolio_tracker/domain/` | Represent assets, portfolios, positions and trades |
+| `portfolio_tracker/storage/` | Manage SQLAlchemy models, transactions and database access |
+| `tests/` | Exercise services, supplier responses and the HTTP API |
 
-Fixtures also prepare data that several tests need, such as an asset, a selected portfolio, and a cash balance of 1000. When a test finishes, the setup clears the selected portfolio and current prices and closes the test database. The next test starts fresh, so earlier tests cannot change its results.
-
-## Intentional bug experiment
-For this experiment, I temporarily changed the average-cost calculation in `portfolio_rebuild.py`. Instead of using the quantities to calculate a weighted average, I changed it to take the simple average of the previous average cost and the new purchase price.
-
-The test buys 2 shares at 100 and another 3 shares at 150. The correct average cost is `(2 × 100 + 3 × 150) ÷ 5 = 130`. The incorrect formula gives `(100 + 150) ÷ 2 = 125`.
-
-The test `test_repeat_buy_uses_quantity_weighted_average` failed at the average-cost assertion. The failure report showed:
-AssertionError: assert Decimal('125.0000') == Decimal('130')
-This showed that the test could detect a calculation that ignored the number of shares bought. After restoring the weighted-average formula, the full test suite passed all 153 tests.
+MySQL stores assets, portfolios, trades and cash entries. The service rebuilds holdings and gains from trades and calculates cash from cash entries. A trade and its cash movement share one transaction so a failure rolls back both changes.
