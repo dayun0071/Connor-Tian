@@ -1,3 +1,4 @@
+from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
 from flask import jsonify
 from pydantic import ValidationError
@@ -37,4 +38,15 @@ def register_error_handlers(app):
     @app.errorhandler(UnicodeDecodeError)
     def handle_invalid_json(error):
         return make_error("Invalid JSON body.", 400)
-        
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error):
+        response = error.get_response()
+        response.set_data(app.json.dumps({
+            "error": {
+                "message": error.description,
+                "details": []
+            }
+        }))
+        response.content_type = "application/json"
+        return response
