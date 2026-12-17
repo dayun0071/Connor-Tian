@@ -1,3 +1,4 @@
+from json import JSONDecodeError
 from flask import jsonify
 from pydantic import ValidationError
 
@@ -32,3 +33,8 @@ def register_error_handlers(app):
             422,
             details
         )
+    @app.errorhandler(JSONDecodeError)
+    @app.errorhandler(UnicodeDecodeError)
+    def handle_invalid_json(error):
+        return make_error("Invalid JSON body.", 400)
+        
