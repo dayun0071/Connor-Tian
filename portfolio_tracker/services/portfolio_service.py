@@ -59,6 +59,10 @@ def create_portfolio(name, strategy):
             "Portfolio name must contain 1 to 120 characters."
         )
 
+    # A leading slash can redirect a request to a different portfolio.
+    if name.startswith("/"):
+        raise InvalidPortfolioError("Portfolio name cannot start with '/'.")
+
     if not 1 <= len(strategy) <= 255:
         raise InvalidPortfolioError(
             "Strategy must contain 1 to 255 characters."

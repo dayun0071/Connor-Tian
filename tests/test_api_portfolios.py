@@ -134,6 +134,21 @@ def test_create_returns_and_saves_the_portfolio(client, name, strategy):
     assert_portfolios(client, [expected])
 
 
+def test_slash_inside_name_keeps_the_portfolio_distinct(client_with_portfolio):
+    client = client_with_portfolio
+    other = {"name": "Tech/Income", "strategy": "Income"}
+    response = client.post(PORTFOLIOS_URL, json=other)
+
+    assert response.status_code == 201
+    assert response.get_json() == other
+    assert_portfolios(client, [TECH, other])
+
+    summary = get_summary(client, "Tech/Income")
+    assert summary["name"] == "Tech/Income"
+    assert summary["strategy"] == "Income"
+    assert get_summary(client, "Tech")["name"] == "Tech"
+
+
 @pytest.mark.parametrize("name", ["Tech", "tech", "  TeCh  "])
 def test_duplicate_name_does_not_overwrite_the_original_strategy(
     client_with_portfolio, app_snapshot, name,
@@ -163,12 +178,15 @@ def test_duplicate_name_does_not_overwrite_the_original_strategy(
         ({"name": None, "strategy": "Income"}, "name", "valid string"),
         ({"name": "Other", "strategy": None}, "strategy", "valid string"),
         ([], "body", "valid dictionary"),
+        ({"name": "/Tech", "strategy": "Income"}, "name", "cannot start with '/'"),
+        ({"name": "  /Tech", "strategy": "Income"}, "name", "cannot start with '/'"),
+        ({"name": "/", "strategy": "Income"}, "name", "cannot start with '/'"),
     ],
     ids=[
         "missing-name", "missing-strategy", "empty-name", "blank-name",
         "empty-strategy", "blank-strategy", "long-name", "long-strategy",
         "numeric-name", "boolean-strategy", "null-name", "null-strategy",
-        "array-body",
+        "array-body", "leading-slash", "spaces-before-slash", "slash-only",
     ],
 )
 def test_invalid_portfolio_identifies_the_field_and_preserves_data(

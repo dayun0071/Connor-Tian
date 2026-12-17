@@ -31,6 +31,13 @@ class PortfolioRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     strategy: str = Field(min_length=1, max_length=255)
 
+    @field_validator("name")
+    @classmethod
+    def validate_portfolio_name(cls, value):
+        if value.startswith("/"):
+            raise ValueError("Portfolio name cannot start with '/'.")
+        return value
+
 
 class TradeRequest(BaseModel):
     # The portfolio comes from the URL and the price comes from the supplier.

@@ -101,6 +101,9 @@ def test_duplicate_name_is_rejected_without_changing_state(
         ("New", "S" * 256),
         (None, "Growth"),
         ("New", None),
+        ("/Tech", "Growth"),
+        ("  /Tech", "Growth"),
+        ("/", "Growth"),
     ],
 )
 def test_invalid_portfolio_details_leave_state_unchanged(
