@@ -1,17 +1,19 @@
-from unittest.mock import Mock
-from portfolio_tracker.services import price_service
 from decimal import Decimal
+from unittest.mock import Mock
 
-from portfolio_tracker.services.cash_service import deposit
 import pytest
 from sqlalchemy import create_engine, event, select
 
+from portfolio_tracker.services import price_service
 from portfolio_tracker.services.asset_service import add_asset
+from portfolio_tracker.services.cash_service import deposit
 from portfolio_tracker.services.portfolio_service import create_portfolio
 from portfolio_tracker.services.price_service import current_prices
 from portfolio_tracker.storage.base import Base
 from portfolio_tracker.storage.database import create_tables
 from portfolio_tracker.storage.transactions import configure_storage
+from portfolio_tracker.web.app import create_app
+
 
 @pytest.fixture(autouse=True)
 def block_network(monkeypatch):
@@ -33,6 +35,7 @@ def block_network(monkeypatch):
         })
     )
 
+
 @pytest.fixture
 def mock_market_price(monkeypatch):
     fake_price = Mock(
@@ -46,6 +49,7 @@ def mock_market_price(monkeypatch):
     )
 
     return fake_price
+
 
 @pytest.fixture(autouse=True)
 def isolated_database():
@@ -109,6 +113,7 @@ def app_snapshot(isolated_database):
 
     return capture
 
+
 @pytest.fixture
 def funded_account(existing_asset):
     create_portfolio("Tech", "Growth")
@@ -118,3 +123,16 @@ def funded_account(existing_asset):
         "portfolio": "Tech",
         "ticker": existing_asset.ticker,
     }
+
+
+@pytest.fixture
+def app(isolated_database):
+    # The database fixture sets up a fresh in-memory database for each test.
+    application = create_app()
+    application.config["TESTING"] = True
+    return application
+
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
