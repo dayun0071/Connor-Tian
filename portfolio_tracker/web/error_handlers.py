@@ -1,49 +1,48 @@
-from portfolio_tracker.errors import (
-    InvalidDepositError,
-    DuplicateAssetError,
-    InvalidAssetError,
-    DuplicatePortfolioError,
-    InvalidPortfolioError,
-    PortfolioNotFoundError,
-    PortfolioNotEmptyError,
-    PriceUnavailableError
-)
-from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
+
 from flask import jsonify, request
 from pydantic import ValidationError
+from werkzeug.exceptions import HTTPException
+
+from portfolio_tracker.errors import (
+    AssetNotFoundError,
+    DuplicateAssetError,
+    DuplicatePortfolioError,
+    InsufficientFundsError,
+    InvalidAssetError,
+    InvalidDepositError,
+    InvalidPortfolioError,
+    InvalidPriceError,
+    InvalidQuantityError,
+    InvalidTradeError,
+    PortfolioNotEmptyError,
+    PortfolioNotFoundError,
+    PriceUnavailableError,
+)
+
 
 def make_error(message, status_code, details=None):
-    if details is None:
-        details = []
-
     return jsonify({
         "error": {
             "message": message,
-            "details": details
+            "details": details if details is not None else [],
         }
     }), status_code
 
-def register_error_handlers(app):
 
+def register_error_handlers(app):
     @app.errorhandler(ValidationError)
     def handle_validation_error(error):
         details = []
-
-        for issue in error.errors():
-            field = ".".join(str(x) for x in issue["loc"])
-            message = issue["msg"]
-
+        for issue in error.errors(include_input=False):
+            field = ".".join(str(part) for part in issue["loc"])
             details.append({
                 "field": field or "body",
-                "message": message
+                "message": issue["msg"],
             })
 
-        return make_error(
-            "Invalid request data.",
-            422,
-            details
-        )
+        return make_error("Invalid request data.", 422, details)
+
     @app.errorhandler(JSONDecodeError)
     @app.errorhandler(UnicodeDecodeError)
     def handle_invalid_json(error):
@@ -51,43 +50,44 @@ def register_error_handlers(app):
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error):
+        # Keep headers such as Allow on a 405 response.
         response = error.get_response()
         response.set_data(app.json.dumps({
             "error": {
                 "message": error.description,
-                "details": []
+                "details": [],
             }
         }))
         response.content_type = "application/json"
         return response
 
-    @app.errorhandler(InvalidDepositError)
-    def handle_invalid_deposit(error):
-        return make_error(str(error), 422)
-
-    @app.errorhandler(DuplicateAssetError)
-    def handle_duplicate_asset(error):
-        return make_error(str(error), 409)
-
-    @app.errorhandler(InvalidAssetError)
-    def handle_invalid_asset(error):
-        return make_error(str(error), 422)
-
-    @app.errorhandler(DuplicatePortfolioError)
-    def handle_duplicate_portfolio(error):
-        return make_error(str(error), 409)
-
-    @app.errorhandler(InvalidPortfolioError)
-    def handle_invalid_portfolio(error):
-        return make_error(str(error), 422)
-
+    @app.errorhandler(AssetNotFoundError)
     @app.errorhandler(PortfolioNotFoundError)
-    def handle_portfolio_not_found(error):
+    def handle_not_found(error):
         return make_error(str(error), 404)
 
+    @app.errorhandler(DuplicateAssetError)
+    @app.errorhandler(DuplicatePortfolioError)
     @app.errorhandler(PortfolioNotEmptyError)
-    def handle_portfolio_not_empty(error):
+    @app.errorhandler(InsufficientFundsError)
+    def handle_conflict(error):
         return make_error(str(error), 409)
+
+    @app.errorhandler(InvalidDepositError)
+    @app.errorhandler(InvalidAssetError)
+    @app.errorhandler(InvalidPortfolioError)
+    @app.errorhandler(InvalidQuantityError)
+    def handle_invalid_value(error):
+        return make_error(str(error), 422)
+
+    @app.errorhandler(InvalidTradeError)
+    def handle_invalid_trade(error):
+        return make_error("Trade value is outside the supported range.", 422)
+
+    @app.errorhandler(InvalidPriceError)
+    def handle_invalid_price(error):
+        app.logger.warning("Unusable market quote: %s", error)
+        return make_error("Market price is currently unavailable.", 503)
 
     @app.errorhandler(PriceUnavailableError)
     def handle_price_unavailable(error):
@@ -105,7 +105,6 @@ def register_error_handlers(app):
                 "%s %s %s",
                 request.method,
                 request.path,
-                response.status_code
+                response.status_code,
             )
-
         return response
