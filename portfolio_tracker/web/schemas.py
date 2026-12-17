@@ -1,6 +1,5 @@
 from decimal import Decimal
-from pydantic import BaseModel, Field, field_validator
-
+from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 class DepositRequest(BaseModel):
     amount: Decimal = Field(
@@ -15,3 +14,9 @@ class DepositRequest(BaseModel):
         if not isinstance(value, str):
             raise ValueError("Value must be provided as text.")
         return value
+
+class AssetRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    ticker: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=120)

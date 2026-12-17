@@ -1,4 +1,8 @@
-from portfolio_tracker.errors import InvalidDepositError
+from portfolio_tracker.errors import (
+    InvalidDepositError,
+    DuplicateAssetError,
+    InvalidAssetError
+)
 from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
 from flask import jsonify, request
@@ -54,6 +58,14 @@ def register_error_handlers(app):
 
     @app.errorhandler(InvalidDepositError)
     def handle_invalid_deposit(error):
+        return make_error(str(error), 422)
+
+    @app.errorhandler(DuplicateAssetError)
+    def handle_duplicate_asset(error):
+        return make_error(str(error), 409)
+
+    @app.errorhandler(InvalidAssetError)
+    def handle_invalid_asset(error):
         return make_error(str(error), 422)
 
     @app.errorhandler(Exception)
