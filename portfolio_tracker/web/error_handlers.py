@@ -5,7 +5,8 @@ from portfolio_tracker.errors import (
     DuplicatePortfolioError,
     InvalidPortfolioError,
     PortfolioNotFoundError,
-    PortfolioNotEmptyError
+    PortfolioNotEmptyError,
+    PriceUnavailableError
 )
 from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
@@ -87,6 +88,10 @@ def register_error_handlers(app):
     @app.errorhandler(PortfolioNotEmptyError)
     def handle_portfolio_not_empty(error):
         return make_error(str(error), 409)
+
+    @app.errorhandler(PriceUnavailableError)
+    def handle_price_unavailable(error):
+        return make_error(str(error), 503)
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(error):

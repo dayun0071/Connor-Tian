@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+from portfolio_tracker.services import price_service
 from decimal import Decimal
 
 from portfolio_tracker.services.cash_service import deposit
@@ -16,6 +18,39 @@ from portfolio_tracker.storage.base import Base
 from portfolio_tracker.storage.database import create_tables
 from portfolio_tracker.storage.transactions import configure_storage
 
+@pytest.fixture(autouse=True)
+def block_network(monkeypatch):
+    def blocked_send(*args, **kwargs):
+        raise AssertionError(
+            "Real HTTP requests are not allowed during tests."
+        )
+
+    monkeypatch.setattr(
+        "requests.sessions.Session.send",
+        blocked_send
+    )
+
+    monkeypatch.setattr(
+        price_service,
+        "dotenv_values",
+        Mock(return_value={
+            "ALPHA_VANTAGE_API_KEY": "test-only"
+        })
+    )
+
+@pytest.fixture
+def mock_market_price(monkeypatch):
+    fake_price = Mock(
+        return_value=Decimal("100.00")
+    )
+
+    monkeypatch.setattr(
+        price_service,
+        "fetch_market_price",
+        fake_price
+    )
+
+    return fake_price
 
 @pytest.fixture(autouse=True)
 def isolated_database():

@@ -21,7 +21,6 @@ from portfolio_tracker.services.portfolio_service import (
 from portfolio_tracker.services.price_service import (
     current_prices,
     get_current_price,
-    set_current_price,
 )
 from portfolio_tracker.services.trading_service import buy_asset, sell_asset
 from portfolio_tracker.storage.database import create_tables
@@ -51,21 +50,23 @@ def recorded_account(funded_account):
     select_portfolio("Other")
     buy_asset("MSFT", Decimal("1"), Decimal("50"))
 
-    set_current_price("AAPL", Decimal("140"))
-    set_current_price("MSFT", Decimal("60"))
-
     return funded_account
 
 
 def test_runtime_reset_rebuilds_saved_assets_portfolios_cash_and_trades(
-    recorded_account, reset_runtime, app_snapshot,
+    recorded_account, reset_runtime, app_snapshot, mock_market_price,
 ):
     before = app_snapshot()
     reset_runtime()
+    prices = {
+        "AAPL": Decimal("100"),
+        "MSFT": Decimal("200")
+    }
 
+    mock_market_price.side_effect = prices.__getitem__
     assert get_selected_name() is None
-    assert get_current_price("AAPL") is None
-    assert get_current_price("MSFT") is None
+    assert get_current_price("AAPL") == Decimal("100")
+    assert get_current_price("MSFT") == Decimal("200")
     assert get_balance() == Decimal("620")
 
     assert {asset.ticker: asset.name for asset in list_assets()} == {

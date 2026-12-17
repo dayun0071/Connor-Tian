@@ -1,89 +1,207 @@
 from decimal import Decimal
+from unittest.mock import Mock
 
 import pytest
+import requests
 
-from portfolio_tracker.errors import AssetNotFoundError, InvalidPriceError
+from portfolio_tracker.errors import (
+    AssetNotFoundError,
+    PriceUnavailableError
+)
+from portfolio_tracker.services import price_service
 from portfolio_tracker.services.asset_service import add_asset
-from portfolio_tracker.services.price_service import (
-    get_current_price,
-    set_current_price,
-)
 
 
-def test_new_asset_has_no_current_price(existing_asset):
-    assert get_current_price(existing_asset.ticker) is None
+# Test get_current_price with mocked market prices.
 
-
-@pytest.mark.parametrize(
-    "price",
-    [Decimal("0"), Decimal("1.23456"), Decimal("123.4567")],
-)
-def test_current_price_accepts_finite_nonnegative_decimals(
-    existing_asset, price,
+def test_new_asset_uses_market_price(
+    existing_asset, mock_market_price
 ):
-    set_current_price("  aapl  ", price)
+    price = price_service.get_current_price(existing_asset.ticker)
 
-    assert get_current_price(" AaPl ") == price
+    assert price == Decimal("100.00")
+    mock_market_price.assert_called_once_with("AAPL")
 
 
-def test_replacing_a_price_keeps_other_prices_and_database_unchanged(
-    existing_asset, app_snapshot,
+def test_ticker_is_normalized(existing_asset, mock_market_price):
+    mock_market_price.return_value = Decimal("150.25")
+
+    price = price_service.get_current_price("  aApL  ")
+
+    assert price == Decimal("150.25")
+    mock_market_price.assert_called_once_with("AAPL")
+
+
+def test_quotes_are_independent(
+    existing_asset, mock_market_price, app_snapshot
 ):
     add_asset("MSFT", "Microsoft")
-    set_current_price("AAPL", Decimal("100"))
-    set_current_price("MSFT", Decimal("200"))
+
+    prices = {
+        "AAPL": Decimal("100"),
+        "MSFT": Decimal("200")
+    }
+
+    mock_market_price.side_effect = prices.__getitem__
+
     before = app_snapshot()
 
-    set_current_price("AAPL", Decimal("125"))
+    assert price_service.get_current_price("AAPL") == Decimal("100")
 
-    assert get_current_price("AAPL") == Decimal("125")
-    assert get_current_price("MSFT") == Decimal("200")
-    assert app_snapshot()["tables"] == before["tables"]
+    prices["AAPL"] = Decimal("125")
 
-
-@pytest.mark.parametrize(
-    "price",
-    [
-        Decimal("-1"),
-        Decimal("NaN"),
-        Decimal("sNaN"),
-        Decimal("Infinity"),
-        Decimal("-Infinity"),
-        1.0,
-        True,
-        "100",
-        None,
-    ],
-)
-def test_invalid_price_keeps_previous_price_and_all_other_state(
-    existing_asset, app_snapshot, price,
-):
-    set_current_price(existing_asset.ticker, Decimal("100"))
-    before = app_snapshot()
-
-    with pytest.raises(InvalidPriceError):
-        set_current_price(existing_asset.ticker, price)
-
+    assert price_service.get_current_price("AAPL") == Decimal("125")
+    assert price_service.get_current_price("MSFT") == Decimal("200")
     assert app_snapshot() == before
 
 
-def test_setting_price_for_unknown_asset_leaves_state_unchanged(
-    existing_asset, app_snapshot,
+def test_unknown_asset_skips_quote(
+    mock_market_price, app_snapshot
 ):
     before = app_snapshot()
 
     with pytest.raises(AssetNotFoundError):
-        set_current_price("MISSING", Decimal("100"))
+        price_service.get_current_price("MISSING")
 
+    mock_market_price.assert_not_called()
     assert app_snapshot() == before
 
 
-def test_reading_price_for_unknown_asset_leaves_state_unchanged(
-    existing_asset, app_snapshot,
+def test_price_failure_preserves_state(
+    existing_asset, mock_market_price, app_snapshot
 ):
+    mock_market_price.side_effect = PriceUnavailableError(
+        "No quote"
+    )
+
     before = app_snapshot()
 
-    with pytest.raises(AssetNotFoundError):
-        get_current_price("MISSING")
+    with pytest.raises(PriceUnavailableError):
+        price_service.get_current_price(existing_asset.ticker)
 
+    mock_market_price.assert_called_once_with("AAPL")
     assert app_snapshot() == before
+
+
+# Mock HTTP requests to test the real price parsing logic.
+
+@pytest.fixture
+def http_get(monkeypatch):
+    get = Mock()
+    get.return_value.status_code = 200
+
+    monkeypatch.setattr(price_service.requests, "get", get)
+
+    return get
+
+
+def quote_body(price, symbol="IBM"):
+    return {
+        "Global Quote": {
+            "01. symbol": symbol,
+            "05. price": price
+        }
+    }
+
+
+def test_valid_quote_returns_decimal(http_get):
+    http_get.return_value.json.return_value = quote_body("123.4567")
+
+    price = price_service.fetch_market_price(" ibm ")
+
+    assert isinstance(price, Decimal)
+    assert price == Decimal("123.4567")
+
+    http_get.assert_called_once()
+
+    options = http_get.call_args.kwargs
+
+    assert options["params"]["function"] == "GLOBAL_QUOTE"
+    assert options["params"]["symbol"] == "IBM"
+    assert options["timeout"] == price_service.REQUEST_TIMEOUT > 0
+
+
+@pytest.mark.parametrize("failure", [
+    requests.exceptions.Timeout,
+    requests.exceptions.ConnectionError,
+])
+def test_network_failure_is_safe(http_get, failure, caplog):
+    http_get.side_effect = failure(
+        "URL contains apikey=test-only"
+    )
+
+    with pytest.raises(PriceUnavailableError) as exc:
+        price_service.fetch_market_price("IBM")
+
+    assert "IBM" in caplog.text
+    assert "test-only" not in caplog.text
+    assert "test-only" not in str(exc.value)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_http_failure_rejects_even_a_valid_body(
+    http_get, status
+):
+    http_get.return_value.status_code = status
+    http_get.return_value.json.return_value = quote_body("100.00")
+
+    with pytest.raises(PriceUnavailableError):
+        price_service.fetch_market_price("IBM")
+
+
+def test_invalid_json_is_rejected(http_get):
+    http_get.return_value.json.side_effect = ValueError(
+        "Bad JSON"
+    )
+
+    with pytest.raises(PriceUnavailableError):
+        price_service.fetch_market_price("IBM")
+
+
+@pytest.mark.parametrize("body", [
+    None,
+    {},
+    {"Note": "Rate limit"},
+    {"Information": "Quota reached"},
+    {"Error Message": "Unknown symbol"},
+    {"Global Quote": {}},
+    {"Global Quote": {"01. symbol": "IBM"}},
+    quote_body("100.00", "MSFT"),
+])
+def test_bad_response_with_status_200(http_get, body):
+    http_get.return_value.json.return_value = body
+
+    with pytest.raises(PriceUnavailableError):
+        price_service.fetch_market_price("IBM")
+
+
+@pytest.mark.parametrize("value", [
+    None,
+    "",
+    " ",
+    "bad",
+    "0",
+    "-1",
+    "NaN",
+    "Infinity",
+    1.0,
+    True,
+])
+def test_invalid_quote_price(http_get, value):
+    http_get.return_value.json.return_value = quote_body(value)
+
+    with pytest.raises(PriceUnavailableError):
+        price_service.fetch_market_price("IBM")
+
+
+def test_missing_key_skips_http(monkeypatch, http_get):
+    monkeypatch.setattr(
+        price_service,
+        "dotenv_values",
+        Mock(return_value={})
+    )
+
+    with pytest.raises(PriceUnavailableError):
+        price_service.fetch_market_price("IBM")
+
+    http_get.assert_not_called()

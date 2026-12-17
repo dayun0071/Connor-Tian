@@ -18,6 +18,9 @@ class AssetNotFoundError(PortfolioTrackerError):
 class InvalidPriceError(PortfolioTrackerError):
     pass
 
+class PriceUnavailableError(PortfolioTrackerError):
+    pass
+
 class InvalidPortfolioError(PortfolioTrackerError):
     pass
 
