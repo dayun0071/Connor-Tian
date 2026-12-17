@@ -1,7 +1,7 @@
 from portfolio_tracker.errors import InvalidDepositError
 from werkzeug.exceptions import HTTPException
 from json import JSONDecodeError
-from flask import jsonify
+from flask import jsonify, request
 from pydantic import ValidationError
 
 def make_error(message, status_code, details=None):
@@ -55,3 +55,20 @@ def register_error_handlers(app):
     @app.errorhandler(InvalidDepositError)
     def handle_invalid_deposit(error):
         return make_error(str(error), 422)
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(error):
+        app.logger.exception("Unexpected server error")
+        return make_error("An unexpected error occurred.", 500)
+
+    @app.after_request
+    def log_response(response):
+        if response.status_code >= 400:
+            app.logger.warning(
+                "%s %s %s",
+                request.method,
+                request.path,
+                response.status_code
+            )
+
+        return response
